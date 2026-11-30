@@ -1,0 +1,132 @@
+import { useRef, useState } from 'react';
+import { buildBackup, buildCsv, download, parseBackup, stamp } from '../lib/exporter';
+import { clearAll, replaceAll, useDB, usePendingCount } from '../store/store';
+import { pullOverwrite, pushOverwrite } from '../store/sync';
+import { supabaseConfigured } from '../lib/supabase';
+import { Btn } from '../components/ui';
+import { toast } from '../components/toastStore';
+import { getPin, setPin } from '../lib/pin';
+
+export default function DataPage() {
+  const db = useDB();
+  const pending = usePendingCount();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [pin, setPinInput] = useState(getPin());
+  const [busy, setBusy] = useState(false);
+
+  const onFile = async (f: File | undefined) => {
+    if (!f) return;
+    try {
+      const b = parseBackup(await f.text());
+      if (!window.confirm(`匯入將取代目前全部資料（備份內有 ${b.events.length} 個項目）。確定？`)) return;
+      replaceAll(b);
+      toast('備份已匯入');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '匯入失敗');
+    }
+    if (fileRef.current) fileRef.current.value = '';
+  };
+
+  const run = async (fn: () => Promise<void>, ok: string) => {
+    setBusy(true);
+    try {
+      await fn();
+      toast(ok);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '操作失敗');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const section = 'rounded-2xl border-4 border-black p-3 space-y-2';
+  return (
+    <div className="mx-auto max-w-3xl space-y-4 p-3 pb-24">
+      <section className={section}>
+        <h2 className="text-xl font-black">備份與匯出</h2>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Btn size="lg" onClick={() => download(`運動會備份_${stamp()}.json`, buildBackup(db), 'application/json')}>
+            ⬇ 匯出 JSON 備份
+          </Btn>
+          <Btn size="lg" onClick={() => fileRef.current?.click()}>⬆ 匯入 JSON 備份</Btn>
+          <Btn size="lg" tone="primary" onClick={() => download(`成績_${stamp()}.csv`, buildCsv(db), 'text/csv;charset=utf-8')}>
+            ⬇ 匯出完整成績 CSV（Excel 可直接開）
+          </Btn>
+        </div>
+        <input ref={fileRef} type="file" accept="application/json,.json" className="hidden" onChange={(e) => onFile(e.target.files?.[0])} />
+        <p className="text-sm">所有資料即時存於本機瀏覽器，重新整理或斷網都不會遺失。但清除瀏覽器資料會一併清掉，比賽前後請務必匯出備份。</p>
+      </section>
+
+      <section className={section}>
+        <h2 className="text-xl font-black">管理 PIN 碼（選用）</h2>
+        <p className="text-sm">設定 4 位數 PIN 後，切換到裁判／管理畫面需輸入（司儀台畫面不受影響）。僅防誤觸，並非安全機制。</p>
+        <div className="flex gap-2">
+          <input
+            inputMode="numeric"
+            maxLength={4}
+            className="min-h-[52px] w-32 rounded-xl border-2 border-black px-3 text-center font-mono text-2xl tracking-widest"
+            value={pin}
+            onChange={(e) => setPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+            placeholder="----"
+          />
+          <Btn
+            tone="primary"
+            onClick={() => {
+              if (pin && pin.length !== 4) return toast('PIN 必須是 4 位數字');
+              setPin(pin);
+              toast(pin ? 'PIN 已設定' : 'PIN 已移除');
+            }}
+          >
+            {pin ? '儲存 PIN' : '移除 PIN'}
+          </Btn>
+        </div>
+      </section>
+
+      <section className={section}>
+        <h2 className="text-xl font-black">雲端同步工具</h2>
+        {!supabaseConfigured ? (
+          <p className="text-sm font-bold">
+            尚未設定 Supabase（VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY），目前為僅本機模式。
+          </p>
+        ) : (
+          <>
+            <p className="text-sm">
+              待上傳異動：<b>{pending}</b> 筆。一般情況下系統會自動同步；以下兩個按鈕僅在兩端資料不一致時使用。
+            </p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Btn
+                disabled={busy}
+                onClick={() =>
+                  window.confirm('以雲端資料覆蓋本機？本機尚未上傳的異動會遺失。') &&
+                  run(pullOverwrite, '已改用雲端資料')
+                }
+              >
+                ☁→📱 以雲端為準（覆蓋本機）
+              </Btn>
+              <Btn
+                tone="danger"
+                disabled={busy}
+                onClick={() =>
+                  window.confirm('清空雲端並以本機資料覆蓋？其他裝置的未同步資料會被取代。') &&
+                  run(pushOverwrite, '已用本機資料覆蓋雲端')
+                }
+              >
+                📱→☁ 以本機為準（覆蓋雲端）
+              </Btn>
+            </div>
+          </>
+        )}
+      </section>
+
+      <section className={section}>
+        <h2 className="text-xl font-black text-red-700">危險區</h2>
+        <Btn
+          tone="danger"
+          onClick={() => window.confirm('清除全部賽程與成績？（已連線時雲端資料也會被刪除）') && (clearAll(), toast('已清除全部資料'))}
+        >
+          清除全部資料
+        </Btn>
+      </section>
+    </div>
+  );
+}

@@ -1,0 +1,509 @@
+import { useSyncExternalStore } from 'react';
+import type {
+  DB,
+  EventRow,
+  GenderType,
+  HeatRow,
+  LaneRow,
+  LaneStatus,
+  PersistState,
+  RaceFormat,
+  RowMap,
+  SyncOp,
+  TableName,
+} from '../lib/types';
+import { LS_PREFIX, TABLE_NAMES } from '../lib/types';
+import { laneId, uid } from '../lib/id';
+import type { ImportRow } from '../lib/importer';
+import { getIndex, laneAssignment, type Ranked } from '../lib/logic';
+
+/* ================================================================== */
+/* 本機狀態（localStorage 為第一寫入點）                               */
+/* ================================================================== */
+const KEY = `${LS_PREFIX}state_v2`;
+const LEGACY_KEY = 'sports-day-timer/v2'; // 舊版 key：僅一次性搬移，之後不再使用
+
+const empty = (): PersistState => ({ events: {}, heats: {}, lanes: {}, queue: {} });
+
+function load(): PersistState {
+  try {
+    let raw = localStorage.getItem(KEY);
+    if (!raw) {
+      const old = localStorage.getItem(LEGACY_KEY);
+      if (old) {
+        raw = old;
+        localStorage.setItem(KEY, old);
+        localStorage.removeItem(LEGACY_KEY);
+      }
+    }
+    if (raw) {
+      const p = JSON.parse(raw) as Partial<PersistState>;
+      return { ...empty(), ...p, queue: p.queue ?? {} };
+    }
+  } catch {
+    /* 損毀或無法讀取 → 空白開始 */
+  }
+  return empty();
+}
+
+let state: PersistState = load();
+const listeners = new Set<() => void>();
+
+function persist() {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(state));
+  } catch (e) {
+    // 空間不足等；資料仍在記憶體，且會同步到雲端
+    console.warn('localStorage 寫入失敗', e);
+  }
+}
+
+function setState(next: PersistState) {
+  state = next;
+  persist(); // 先寫本機，再通知（同步引擎會在 listener 內被觸發）
+  listeners.forEach((l) => l());
+}
+
+export const getState = () => state;
+export function subscribe(l: () => void) {
+  listeners.add(l);
+  return () => listeners.delete(l);
+}
+/** React hook：取得整個資料庫（不可變更新，每次異動都是新物件） */
+export function useDB(): DB {
+  return useSyncExternalStore(subscribe, getState, getState);
+}
+export function usePendingCount(): number {
+  return useSyncExternalStore(
+    subscribe,
+    () => Object.keys(state.queue).length,
+    () => 0,
+  );
+}
+
+let lastTs = 0;
+const nextTs = () => (lastTs = Math.max(Date.now(), lastTs + 1));
+
+/* ================================================================== */
+/* 通用寫入（每筆異動都會進同步佇列）                                  */
+/* ================================================================== */
+interface Change {
+  put?: { [T in TableName]?: RowMap[T][] };
+  del?: { [T in TableName]?: string[] };
+}
+
+export function commit(c: Change) {
+  const s: PersistState = {
+    ...state,
+    events: { ...state.events },
+    heats: { ...state.heats },
+    lanes: { ...state.lanes },
+    queue: { ...state.queue },
+  };
+  for (const t of TABLE_NAMES) {
+    for (const row of (c.put?.[t] ?? []) as RowMap[typeof t][]) {
+      const r = { ...row, updated_at: nextTs() };
+      (s[t] as Record<string, unknown>)[r.id] = r;
+      s.queue[`${t}:${r.id}`] = { table: t, id: r.id, op: 'upsert', ts: r.updated_at };
+    }
+    for (const id of c.del?.[t] ?? []) {
+      delete (s[t] as Record<string, unknown>)[id];
+      s.queue[`${t}:${id}`] = { table: t, id, op: 'delete', ts: nextTs() };
+    }
+  }
+  setState(s);
+}
+
+/** 同步引擎確認某些佇列項目已送達（若期間又有新異動，ts 不同，會保留） */
+export function ackQueue(ops: SyncOp[]) {
+  const q = { ...state.queue };
+  let changed = false;
+  for (const op of ops) {
+    const k = `${op.table}:${op.id}`;
+    if (q[k] && q[k].ts === op.ts) {
+      delete q[k];
+      changed = true;
+    }
+  }
+  if (changed) setState({ ...state, queue: q });
+}
+
+/** 把遠端資料併入本機（不進佇列）。本機有待送異動的 id 一律保留本機。 */
+export function applyRemote(
+  t: TableName,
+  rows: { id: string; updated_at: number }[],
+  deletedIds: string[] = [],
+) {
+  let changed = false;
+  const tbl = { ...(state[t] as Record<string, { updated_at: number }>) };
+  for (const r of rows) {
+    if (state.queue[`${t}:${r.id}`]) continue;
+    const cur = tbl[r.id];
+    if (!cur || Number(r.updated_at) > cur.updated_at) {
+      tbl[r.id] = { ...r, updated_at: Number(r.updated_at) };
+      changed = true;
+    }
+  }
+  const s = { ...state, [t]: tbl } as PersistState;
+  const cascade = (heatIds: string[]) => {
+    for (const lid of Object.keys(s.lanes)) {
+      if (heatIds.includes(s.lanes[lid].heat_id)) {
+        if (s.lanes === state.lanes) s.lanes = { ...state.lanes };
+        delete s.lanes[lid];
+      }
+    }
+  };
+  for (const id of deletedIds) {
+    if (state.queue[`${t}:${id}`]?.op === 'upsert') continue;
+    if (id in tbl) {
+      delete tbl[id];
+      changed = true;
+      if (t === 'heats') cascade([id]);
+      if (t === 'events') {
+        s.heats = { ...state.heats };
+        const hs = Object.values(state.heats).filter((h) => h.event_id === id).map((h) => h.id);
+        hs.forEach((h) => delete s.heats[h]);
+        cascade(hs);
+      }
+    }
+  }
+  if (changed) setState(s);
+}
+
+/** 初次連線時：把「雲端沒有或本機較新」的列補進佇列（僅裁判端呼叫） */
+export function enqueueMissing(remote: { [T in TableName]: { id: string; updated_at: number }[] }) {
+  const q = { ...state.queue };
+  let n = 0;
+  for (const t of TABLE_NAMES) {
+    const rmap = new Map(remote[t].map((r) => [r.id, Number(r.updated_at)]));
+    for (const row of Object.values(state[t]) as { id: string; updated_at: number }[]) {
+      const k = `${t}:${row.id}`;
+      if (q[k]) continue;
+      const ru = rmap.get(row.id);
+      if (ru === undefined || row.updated_at > ru) {
+        q[k] = { table: t, id: row.id, op: 'upsert', ts: row.updated_at };
+        n++;
+      }
+    }
+  }
+  if (n) setState({ ...state, queue: q });
+}
+
+/** 「以雲端為準」：整批取代本機並清空佇列 */
+export function overwriteLocal(rows: { [T in TableName]: unknown[] }) {
+  const s = empty();
+  for (const t of TABLE_NAMES) {
+    for (const r of rows[t] as { id: string; updated_at: number }[]) {
+      (s[t] as Record<string, unknown>)[r.id] = { ...r, updated_at: Number(r.updated_at) };
+    }
+  }
+  setState(s);
+}
+
+/** 「以本機為準」：把全部本機資料標記為待上傳 */
+export function enqueueAll() {
+  const q: PersistState['queue'] = {};
+  for (const t of TABLE_NAMES) {
+    for (const row of Object.values(state[t]) as { id: string; updated_at: number }[]) {
+      q[`${t}:${row.id}`] = { table: t, id: row.id, op: 'upsert', ts: nextTs() };
+    }
+  }
+  setState({ ...state, queue: q });
+}
+
+/** 整批取代（匯入備份、載入範例時選「取代」）；差異會正確送出 delete */
+export function replaceAll(data: { events: EventRow[]; heats: HeatRow[]; lanes: LaneRow[] }) {
+  const del: Change['del'] = {};
+  for (const t of TABLE_NAMES) {
+    const keep = new Set((data[t] as { id: string }[]).map((r) => r.id));
+    del[t] = Object.keys(state[t]).filter((id) => !keep.has(id));
+  }
+  // 先刪除（保留 delete 佇列），再寫入
+  commit({ del });
+  commit({
+    put: {
+      events: data.events.map(sanitizeEvent),
+      heats: data.heats.map(sanitizeHeat),
+      lanes: data.lanes.map(sanitizeLane),
+    },
+  });
+}
+
+export function clearAll() {
+  replaceAll({ events: [], heats: [], lanes: [] });
+}
+
+/* 備份檔匯入時補預設值，容忍舊版格式 */
+const sanitizeEvent = (e: EventRow): EventRow => ({
+  ...e,
+  gender_type: e.gender_type ?? 'mixed',
+  race_format: e.race_format ?? 'direct_final',
+  qualify_count: e.qualify_count ?? 5,
+  lane_count: e.lane_count ?? 8,
+  award_count: e.award_count ?? 3,
+  sort_order: e.sort_order ?? 0,
+});
+const sanitizeHeat = (h: HeatRow): HeatRow => ({ ...h, stage: h.stage ?? 'final', sort_order: h.sort_order ?? 0 });
+const sanitizeLane = (l: LaneRow): LaneRow => ({
+  ...l,
+  class_name: l.class_name ?? '',
+  student_name: l.student_name ?? '',
+  time_ms: l.time_ms ?? null,
+  status: l.status ?? 'normal',
+  note: l.note ?? '',
+});
+
+/* ================================================================== */
+/* 領域操作                                                            */
+/* ================================================================== */
+const now = () => Date.now();
+
+function blankLane(heatId: string, no: number): LaneRow {
+  return {
+    id: laneId(heatId, no),
+    heat_id: heatId,
+    lane_no: no,
+    class_name: '',
+    student_name: '',
+    time_ms: null,
+    status: 'normal',
+    note: '',
+    updated_at: now(),
+  };
+}
+
+export function createEvent(p: {
+  name: string;
+  gender_type: GenderType;
+  race_format: RaceFormat;
+  qualify_count?: number;
+  lane_count?: number;
+}): string {
+  const id = uid();
+  const sort = Object.values(state.events).reduce((m, e) => Math.max(m, e.sort_order), -1) + 1;
+  const ev: EventRow = {
+    id,
+    name: p.name.trim(),
+    gender_type: p.gender_type,
+    race_format: p.race_format,
+    qualify_count: p.qualify_count ?? 5,
+    lane_count: p.lane_count ?? 8,
+    award_count: 3,
+    sort_order: sort,
+    updated_at: now(),
+  };
+  commit({ put: { events: [ev] } });
+  addHeat(id);
+  return id;
+}
+
+export function updateEvent(id: string, patch: Partial<EventRow>) {
+  const cur = state.events[id];
+  if (!cur) return;
+  const next = { ...cur, ...patch };
+  const puts: Change['put'] = { events: [next] };
+  // 道數變大 → 為所有組補空跑道
+  if (patch.lane_count && patch.lane_count > cur.lane_count) {
+    const lanes: LaneRow[] = [];
+    for (const h of getIndex(state).heatsByEvent[id] ?? []) {
+      for (let n = 1; n <= patch.lane_count; n++) {
+        if (!state.lanes[laneId(h.id, n)]) lanes.push(blankLane(h.id, n));
+      }
+    }
+    puts.lanes = lanes;
+  }
+  commit({ put: puts });
+}
+
+export function deleteEvent(id: string) {
+  const idx = getIndex(state);
+  const heats = idx.heatsByEvent[id] ?? [];
+  commit({
+    del: {
+      lanes: heats.flatMap((h) => (idx.lanesByHeat[h.id] ?? []).map((l) => l.id)),
+      heats: heats.map((h) => h.id),
+      events: [id],
+    },
+  });
+}
+
+export function addHeat(eventId: string, name?: string, stage: 'prelim' | 'final' = 'final'): string | null {
+  const ev = state.events[eventId];
+  if (!ev) return null;
+  const idx = getIndex(state);
+  const heats = idx.heatsByEvent[eventId] ?? [];
+  const st = ev.race_format === 'prelim_to_final' ? 'prelim' : stage;
+  const same = heats.filter((h) => h.stage === st);
+  const id = uid();
+  const heat: HeatRow = {
+    id,
+    event_id: eventId,
+    name: name ?? ['第一組', '第二組', '第三組', '第四組', '第五組', '第六組', '第七組', '第八組'][same.length] ?? `第${same.length + 1}組`,
+    stage: st,
+    sort_order: st === 'final' && ev.race_format === 'prelim_to_final' ? 1000 : same.length,
+    updated_at: now(),
+  };
+  const lanes = Array.from({ length: ev.lane_count }, (_, i) => blankLane(id, i + 1));
+  commit({ put: { heats: [heat], lanes } });
+  return id;
+}
+
+export function renameHeat(id: string, name: string) {
+  const h = state.heats[id];
+  if (h) commit({ put: { heats: [{ ...h, name }] } });
+}
+
+export function deleteHeat(id: string) {
+  const lanes = (getIndex(state).lanesByHeat[id] ?? []).map((l) => l.id);
+  commit({ del: { lanes, heats: [id] } });
+}
+
+export function editLane(id: string, patch: Partial<LaneRow>) {
+  const l = state.lanes[id];
+  if (!l) return;
+  commit({ put: { lanes: [{ ...l, ...patch }] } });
+}
+
+/** 計時點擊：鎖定該道秒數 */
+export function recordTime(id: string, ms: number) {
+  editLane(id, { time_ms: ms });
+}
+export function clearTime(id: string) {
+  editLane(id, { time_ms: null });
+}
+
+export function setLaneStatus(id: string, status: LaneStatus) {
+  editLane(id, status === 'normal' ? { status } : { status, time_ms: null });
+}
+
+/** 只交換兩跑道的「班級／姓名／備註」，秒數、名次、狀態留在原跑道 */
+export function swapPeople(aId: string, bId: string) {
+  const a = state.lanes[aId];
+  const b = state.lanes[bId];
+  if (!a || !b || a.id === b.id) return;
+  commit({
+    put: {
+      lanes: [
+        { ...a, class_name: b.class_name, student_name: b.student_name, note: b.note },
+        { ...b, class_name: a.class_name, student_name: a.student_name, note: a.note },
+      ],
+    },
+  });
+}
+
+/** 清除一組所有秒數（保留名單與 DNS/DNF 標記） */
+export function resetHeatTimes(heatId: string) {
+  const lanes = (getIndex(state).lanesByHeat[heatId] ?? [])
+    .filter((l) => l.time_ms != null)
+    .map((l) => ({ ...l, time_ms: null }));
+  if (lanes.length) commit({ put: { lanes } });
+}
+
+/** 在名單頁把某跑道與相鄰跑道對調人員（直接決賽自排） */
+export function movePerson(heatId: string, laneNo: number, dir: -1 | 1) {
+  swapPeople(laneId(heatId, laneNo), laneId(heatId, laneNo + dir));
+}
+
+/* ---------------- 預賽 → 決賽 ---------------- */
+/**
+ * 產生（或重新產生）決賽組。chosen 需已依預賽名次排序；
+ * 第 N 名 → 第 N 道（嚴格順序，不使用中間道次規則）。
+ */
+export function generateFinal(eventId: string, chosen: Ranked[]): string | null {
+  const ev = state.events[eventId];
+  if (!ev || chosen.length === 0) return null;
+  const idx = getIndex(state);
+  const old = (idx.heatsByEvent[eventId] ?? []).filter((h) => h.stage === 'final');
+  const assign = laneAssignment(chosen, ev.lane_count);
+  const hid = uid();
+  const heat: HeatRow = {
+    id: hid,
+    event_id: eventId,
+    name: '決賽',
+    stage: 'final',
+    sort_order: 1000,
+    updated_at: now(),
+  };
+  const lanes: LaneRow[] = assign.map((a) => ({
+    ...blankLane(hid, a.lane_no),
+    class_name: a.class_name,
+    student_name: a.student_name,
+    note: a.note,
+  }));
+  const evPatch = assign.length > ev.lane_count ? [{ ...ev, lane_count: assign.length }] : [];
+  commit({
+    del: {
+      lanes: old.flatMap((h) => (idx.lanesByHeat[h.id] ?? []).map((l) => l.id)),
+      heats: old.map((h) => h.id),
+    },
+    put: { events: evPatch, heats: [heat], lanes },
+  });
+  return hid;
+}
+
+/* ---------------- 批次匯入 ---------------- */
+export function importRows(rows: ImportRow[], mode: 'append' | 'replace') {
+  if (mode === 'replace') clearAll();
+  const cur = getIndex(state);
+  const events: EventRow[] = [];
+  const heats: HeatRow[] = [];
+  const lanes: LaneRow[] = [];
+
+  const evKey = (n: string, g: string) => `${n}|${g}`;
+  const evMap = new Map<string, EventRow>();
+  for (const e of cur.events) evMap.set(evKey(e.name, e.gender_type), { ...e });
+  const heatMap = new Map<string, HeatRow>();
+  for (const e of cur.events)
+    for (const h of cur.heatsByEvent[e.id] ?? []) heatMap.set(`${e.id}|${h.stage}|${h.name}`, h);
+  const laneMap = new Map<string, LaneRow>(Object.entries(state.lanes).map(([k, v]) => [k, { ...v }]));
+  let sort = cur.events.reduce((m, e) => Math.max(m, e.sort_order), -1) + 1;
+  const touchedEvents = new Set<string>();
+  const heatCount = new Map<string, number>();
+
+  for (const r of rows) {
+    const k = evKey(r.event, r.gender);
+    let ev = evMap.get(k);
+    if (!ev) {
+      ev = {
+        id: uid(), name: r.event, gender_type: r.gender, race_format: r.format,
+        qualify_count: 5, lane_count: 1, award_count: 3, sort_order: sort++, updated_at: now(),
+      };
+      evMap.set(k, ev);
+    }
+    touchedEvents.add(ev.id);
+    const stage = ev.race_format === 'prelim_to_final' && r.heat !== '決賽' ? 'prelim' : 'final';
+    const hk = `${ev.id}|${stage}|${r.heat}`;
+    let heat = heatMap.get(hk);
+    if (!heat) {
+      const n = heatCount.get(ev.id) ?? (cur.heatsByEvent[ev.id]?.length ?? 0);
+      heatCount.set(ev.id, n + 1);
+      heat = {
+        id: uid(), event_id: ev.id, name: r.heat, stage,
+        sort_order: stage === 'final' && ev.race_format === 'prelim_to_final' ? 1000 : n,
+        updated_at: now(),
+      };
+      heatMap.set(hk, heat);
+      heats.push(heat);
+    }
+    ev.lane_count = Math.max(ev.lane_count, r.lane, ev.race_format === 'prelim_to_final' ? ev.qualify_count : 0);
+    const lid = laneId(heat.id, r.lane);
+    const base = laneMap.get(lid) ?? blankLane(heat.id, r.lane);
+    laneMap.set(lid, { ...base, class_name: r.cls, student_name: r.name });
+  }
+
+  // 為所有受影響的組補齊空跑道，並收集變更列
+  for (const ev of evMap.values()) {
+    if (!touchedEvents.has(ev.id)) continue;
+    events.push(ev);
+    for (const h of heatMap.values()) {
+      if (h.event_id !== ev.id) continue;
+      for (let n = 1; n <= ev.lane_count; n++) {
+        const lid = laneId(h.id, n);
+        if (!laneMap.has(lid)) laneMap.set(lid, blankLane(h.id, n));
+      }
+    }
+  }
+  const changedHeatIds = new Set([...heatMap.values()].filter((h) => touchedEvents.has(h.event_id)).map((h) => h.id));
+  for (const l of laneMap.values()) if (changedHeatIds.has(l.heat_id)) lanes.push(l);
+  commit({ put: { events, heats, lanes } });
+}
