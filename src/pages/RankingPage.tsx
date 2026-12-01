@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Copy, Download, Flag } from 'lucide-react';
 import type { GenderType } from '../lib/types';
 import { awardRows, awardText, eventResults, fmtTimeShort, fullEventName, getIndex, type Ranked } from '../lib/logic';
 import { buildCsv, download, stamp } from '../lib/exporter';
@@ -8,11 +9,11 @@ import { Btn, Chip, EventTitle, Medal } from '../components/ui';
 import { FinalDialog } from '../components/FinalDialog';
 
 export function RankTable({ rows, award, qualify }: { rows: Ranked[]; award: number; qualify?: number }) {
-  if (rows.length === 0) return <p className="p-3 text-center font-bold text-gray-600">尚無成績</p>;
+  if (rows.length === 0) return <p className="p-3 text-center font-bold text-slate-500">尚無成績</p>;
   return (
-    <div className="overflow-hidden rounded-xl border-2 border-black">
+    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
       <table className="w-full text-left">
-        <thead className="bg-black text-white">
+        <thead className="bg-slate-800 text-white">
           <tr>
             <th className="px-2 py-2">名次</th>
             <th className="px-2 py-2">班級</th>
@@ -25,11 +26,11 @@ export function RankTable({ rows, award, qualify }: { rows: Ranked[]; award: num
           {rows.map((r) => {
             const hi = r.rank != null && r.rank <= award;
             const bg =
-              r.rank === 1 ? 'bg-yellow-200' : r.rank === 2 ? 'bg-gray-200' : r.rank === 3 ? 'bg-orange-200' : hi ? 'bg-blue-50' : '';
+              r.rank === 1 ? 'bg-amber-50' : r.rank === 2 ? 'bg-slate-100' : r.rank === 3 ? 'bg-orange-200' : hi ? 'bg-blue-50' : '';
             return (
-              <tr key={r.lane.id} className={`border-t border-gray-400 ${bg}`}>
+              <tr key={r.lane.id} className={`border-t border-slate-200 ${bg}`}>
                 <td className="px-2 py-2">
-                  {r.rank != null ? <Medal rank={r.rank} /> : <span className="font-bold text-gray-600">{r.lane.status !== 'normal' ? r.lane.status : '未計時'}</span>}
+                  {r.rank != null ? <Medal rank={r.rank} /> : <span className="font-bold text-slate-500">{r.lane.status !== 'normal' ? r.lane.status : '未計時'}</span>}
                 </td>
                 <td className="px-2 py-2 text-lg">{r.lane.class_name}</td>
                 <td className="px-2 py-2 text-lg font-black">{r.lane.student_name}</td>
@@ -37,7 +38,7 @@ export function RankTable({ rows, award, qualify }: { rows: Ranked[]; award: num
                 <td className="hidden px-2 py-2 text-sm sm:table-cell">
                   {r.heat.name}・{r.lane.lane_no} 道
                   {qualify != null && r.rank != null && r.rank <= qualify && (
-                    <span className="ml-2 rounded bg-green-600 px-1.5 py-0.5 text-xs font-bold text-white">晉級</span>
+                    <span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-700">晉級</span>
                   )}
                 </td>
               </tr>
@@ -67,7 +68,7 @@ export default function RankingPage() {
   const hasFinal = res.finalHeats.length > 0;
 
   return (
-    <div className="mx-auto max-w-4xl space-y-3 p-3 pb-24">
+    <div className="mx-auto max-w-4xl space-y-3 p-3 pb-6">
       <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1">
         <Chip active={gender === 'all'} onClick={() => setGender('all')}>全部</Chip>
         <Chip active={gender === 'male'} onClick={() => setGender('male')}>男子組</Chip>
@@ -75,7 +76,7 @@ export default function RankingPage() {
         <Chip active={gender === 'mixed'} onClick={() => setGender('mixed')}>男女混合</Chip>
       </div>
       <select
-        className="min-h-[52px] w-full rounded-xl border-2 border-black bg-white px-3 text-lg font-bold"
+        className="min-h-[52px] w-full rounded-xl border border-slate-300 bg-white px-3 text-base font-bold shadow-sm"
         value={ev.id}
         onChange={(e) => setEventId(e.target.value)}
       >
@@ -99,11 +100,11 @@ export default function RankingPage() {
 
       {/* 決賽／總排名 */}
       <section>
-        <h2 className="mb-1 text-xl font-black">
-          {isPrelimFmt ? '🏁 決賽排名' : '🏁 總排名（直接決賽）'}
+        <h2 className="mb-1 flex items-center gap-1.5 text-lg font-black">
+          <Flag size={20} className="text-orange-500" />{isPrelimFmt ? '決賽排名' : '總排名（直接決賽）'}
         </h2>
         {isPrelimFmt && !hasFinal ? (
-          <div className="rounded-xl border-2 border-dashed border-gray-500 p-4 text-center">
+          <div className="rounded-xl border-2 border-dashed border-slate-300 p-4 text-center">
             <p className="mb-2 font-bold">尚未產生決賽。預賽完成後，一鍵取前 {ev.qualify_count} 名並依名次排進決賽跑道。</p>
             <Btn tone="orange" onClick={() => setFinalOpen(true)}>產生決賽名單與跑道</Btn>
           </div>
@@ -113,10 +114,10 @@ export default function RankingPage() {
         {res.finHasTimes && (
           <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
             <Btn size="lg" tone="primary" onClick={() => copyText(awardText(ev, awards), '已複製得獎名單')}>
-              📋 複製得獎名單（貼 LINE）
+              <Copy size={18} /> 複製得獎名單（貼 LINE）
             </Btn>
             <Btn size="lg" onClick={() => download(`成績_${stamp()}.csv`, buildCsv(db), 'text/csv;charset=utf-8')}>
-              ⬇ 匯出完整成績 CSV
+              <Download size={18} /> 匯出完整成績 CSV
             </Btn>
           </div>
         )}
@@ -125,7 +126,7 @@ export default function RankingPage() {
       {/* 預賽合併排名 */}
       {isPrelimFmt && res.prelim && (
         <section>
-          <h2 className="mb-1 text-xl font-black">預賽總排名（所有組合併）</h2>
+          <h2 className="mb-1 text-lg font-black">預賽總排名（所有組合併）</h2>
           <RankTable rows={res.prelim} award={0} qualify={ev.qualify_count} />
           {hasFinal && (
             <div className="mt-2">
@@ -137,7 +138,7 @@ export default function RankingPage() {
 
       {!res.finHasTimes && (
         <Btn size="lg" onClick={() => download(`成績_${stamp()}.csv`, buildCsv(db), 'text/csv;charset=utf-8')}>
-          ⬇ 匯出完整成績 CSV
+          <Download size={18} /> 匯出完整成績 CSV
         </Btn>
       )}
 

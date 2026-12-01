@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { ArrowDownToLine, ArrowUpFromLine, Cloud, Smartphone, Trash2 } from 'lucide-react';
 import { buildBackup, buildCsv, download, parseBackup, stamp } from '../lib/exporter';
 import { clearAll, replaceAll, useDB, usePendingCount } from '../store/store';
 import { pullOverwrite, pushOverwrite } from '../store/sync';
@@ -39,18 +40,18 @@ export default function DataPage() {
     }
   };
 
-  const section = 'rounded-2xl border-4 border-black p-3 space-y-2';
+  const section = 'rounded-2xl border border-slate-200 bg-white p-3 shadow-sm space-y-2';
   return (
-    <div className="mx-auto max-w-3xl space-y-4 p-3 pb-24">
+    <div className="mx-auto max-w-3xl space-y-4 p-3 pb-6">
       <section className={section}>
-        <h2 className="text-xl font-black">備份與匯出</h2>
+        <h2 className="text-lg font-black">備份與匯出</h2>
         <div className="grid gap-2 sm:grid-cols-2">
           <Btn size="lg" onClick={() => download(`運動會備份_${stamp()}.json`, buildBackup(db), 'application/json')}>
-            ⬇ 匯出 JSON 備份
+            <ArrowDownToLine size={18} /> 匯出 JSON 備份
           </Btn>
-          <Btn size="lg" onClick={() => fileRef.current?.click()}>⬆ 匯入 JSON 備份</Btn>
+          <Btn size="lg" onClick={() => fileRef.current?.click()}><ArrowUpFromLine size={18} /> 匯入 JSON 備份</Btn>
           <Btn size="lg" tone="primary" onClick={() => download(`成績_${stamp()}.csv`, buildCsv(db), 'text/csv;charset=utf-8')}>
-            ⬇ 匯出完整成績 CSV（Excel 可直接開）
+            <ArrowDownToLine size={18} /> 匯出成績 CSV（Excel 可開）
           </Btn>
         </div>
         <input ref={fileRef} type="file" accept="application/json,.json" className="hidden" onChange={(e) => onFile(e.target.files?.[0])} />
@@ -58,13 +59,13 @@ export default function DataPage() {
       </section>
 
       <section className={section}>
-        <h2 className="text-xl font-black">管理 PIN 碼（選用）</h2>
+        <h2 className="text-lg font-black">管理 PIN 碼（選用）</h2>
         <p className="text-sm">設定 4 位數 PIN 後，切換到裁判／管理畫面需輸入（司儀台畫面不受影響）。僅防誤觸，並非安全機制。</p>
         <div className="flex gap-2">
           <input
             inputMode="numeric"
             maxLength={4}
-            className="min-h-[52px] w-32 rounded-xl border-2 border-black px-3 text-center font-mono text-2xl tracking-widest"
+            className="min-h-[52px] w-32 rounded-xl border border-slate-300 px-3 text-center font-mono text-xl tracking-widest"
             value={pin}
             onChange={(e) => setPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
             placeholder="----"
@@ -83,7 +84,7 @@ export default function DataPage() {
       </section>
 
       <section className={section}>
-        <h2 className="text-xl font-black">雲端同步工具</h2>
+        <h2 className="text-lg font-black">雲端同步工具</h2>
         {!supabaseConfigured ? (
           <p className="text-sm font-bold">
             尚未設定 Supabase（VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY），目前為僅本機模式。
@@ -101,7 +102,7 @@ export default function DataPage() {
                   run(pullOverwrite, '已改用雲端資料')
                 }
               >
-                ☁→📱 以雲端為準（覆蓋本機）
+                <Cloud size={16} />→<Smartphone size={16} /> 以雲端為準（覆蓋本機）
               </Btn>
               <Btn
                 tone="danger"
@@ -111,7 +112,7 @@ export default function DataPage() {
                   run(pushOverwrite, '已用本機資料覆蓋雲端')
                 }
               >
-                📱→☁ 以本機為準（覆蓋雲端）
+                <Smartphone size={16} />→<Cloud size={16} /> 以本機為準（覆蓋雲端）
               </Btn>
             </div>
           </>
@@ -119,12 +120,12 @@ export default function DataPage() {
       </section>
 
       <section className={section}>
-        <h2 className="text-xl font-black text-red-700">危險區</h2>
+        <h2 className="text-lg font-black text-rose-600">危險區</h2>
         <Btn
           tone="danger"
           onClick={() => window.confirm('清除全部賽程與成績？（已連線時雲端資料也會被刪除）') && (clearAll(), toast('已清除全部資料'))}
         >
-          清除全部資料
+          <Trash2 size={18} /> 清除全部資料
         </Btn>
       </section>
     </div>

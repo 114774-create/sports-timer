@@ -14,17 +14,23 @@ summary {
   touch-action: manipulation;
 }
 
+html,
+body,
+#root {
+  height: 100%;
+}
+
 html {
   -webkit-text-size-adjust: 100%;
 }
 
 body {
   margin: 0;
-  background: #fff;
-  color: #000;
+  background: #f1f5f9;
+  color: #0f172a;
   font-family: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, sans-serif;
   -webkit-tap-highlight-color: transparent;
-  overscroll-behavior-y: contain;
+  overscroll-behavior: none;
 }
 
 /* 跑道卡片與按鈕不可被選取、長按不跳選單 */
@@ -40,4 +46,11 @@ input,
 select,
 textarea {
   font-size: max(16px, 1em);
+}
+
+details > summary {
+  list-style: none;
+}
+details > summary::-webkit-details-marker {
+  display: none;
 }

@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { ChevronDown, ClipboardList, Database, Timer, Trophy, type LucideIcon } from 'lucide-react';
+import { useHeaderInfo } from './components/headerStore';
 import { useSync } from './hooks/useSync';
 import { SyncBadge } from './components/SyncBadge';
 import { Btn, Toaster } from './components/ui';
@@ -10,11 +12,11 @@ import DataPage from './pages/DataPage';
 import MCBoard from './pages/MCBoard';
 
 type Route = 'timing' | 'roster' | 'ranking' | 'data' | 'mc';
-const TABS: { id: Route; label: string }[] = [
-  { id: 'timing', label: '⏱ 計時' },
-  { id: 'roster', label: '📝 名單' },
-  { id: 'ranking', label: '🏆 排名' },
-  { id: 'data', label: '💾 資料' },
+const TABS: { id: Route; label: string; icon: LucideIcon }[] = [
+  { id: 'timing', label: '計時', icon: Timer },
+  { id: 'roster', label: '名單', icon: ClipboardList },
+  { id: 'ranking', label: '排名', icon: Trophy },
+  { id: 'data', label: '資料', icon: Database },
 ];
 
 function readRoute(): Route {
@@ -44,47 +46,50 @@ export default function App() {
 
   const needPin = role === 'judge' && !unlocked;
 
+  const showTabs = role === 'judge' && !needPin;
+  const hdr = useHeaderInfo();
+  const mcTitle = route === 'mc' ? '司儀台' : TABS.find((t) => t.id === route)?.label ?? '';
+
   return (
-    <div className="min-h-screen bg-white text-black">
-      <header className="sticky top-0 z-40 border-b-4 border-black bg-white pt-[env(safe-area-inset-top)]">
-        <div className="flex items-center gap-2 px-3 py-2">
-          <div className="min-w-0 flex-1">
-            <SyncBadge status={status} onSync={syncNow} />
-          </div>
-          <div className="flex shrink-0 overflow-hidden rounded-xl border-2 border-black text-sm font-black">
+    <div className="flex h-[100dvh] flex-col bg-slate-100 text-slate-900">
+      <header className="z-40 shrink-0 border-b border-slate-200 bg-white pt-[env(safe-area-inset-top)]">
+        <div className="flex h-12 items-center gap-2 px-2">
+          <SyncBadge status={status} onSync={syncNow} />
+          {route === 'timing' && hdr && !needPin ? (
             <button
               type="button"
-              className={`min-h-[44px] px-3 ${role === 'judge' ? 'bg-black text-white' : 'bg-white'}`}
+              onClick={hdr.onPress}
+              className="flex min-w-0 flex-1 items-center gap-1 rounded-xl px-2 py-0.5 text-left active:bg-slate-100"
+            >
+              <span className="min-w-0 flex-1 leading-tight">
+                <span className="block truncate text-sm font-black">{hdr.title}</span>
+                {hdr.sub && <span className="block truncate text-[11px] font-bold text-slate-500">{hdr.sub}</span>}
+              </span>
+              <ChevronDown size={18} className="shrink-0 text-slate-400" />
+            </button>
+          ) : (
+            <div className="min-w-0 flex-1 truncate px-2 text-sm font-black">{mcTitle}</div>
+          )}
+          <div className="flex shrink-0 rounded-full bg-slate-100 p-0.5 text-sm font-black">
+            <button
+              type="button"
+              className={`h-9 rounded-full px-3 ${role === 'judge' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}
               onClick={() => go('timing')}
             >
               裁判
             </button>
             <button
               type="button"
-              className={`min-h-[44px] px-3 ${role === 'mc' ? 'bg-black text-white' : 'bg-white'}`}
+              className={`h-9 rounded-full px-3 ${role === 'mc' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}
               onClick={() => go('mc')}
             >
-              司儀台
+              司儀
             </button>
           </div>
         </div>
-        {role === 'judge' && !needPin && (
-          <nav className="grid grid-cols-4 border-t-2 border-black">
-            {TABS.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => go(t.id)}
-                className={`min-h-[52px] text-base font-black ${route === t.id ? 'bg-black text-white' : 'bg-white'}`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </nav>
-        )}
       </header>
 
-      <main>
+      <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {needPin ? (
           <PinGate onOk={() => setUnlocked(true)} />
         ) : route === 'mc' ? (
@@ -99,6 +104,28 @@ export default function App() {
           <TimingPage />
         )}
       </main>
+
+      {showTabs && (
+        <nav className="z-40 shrink-0 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)]">
+          <div className="grid h-14 grid-cols-4">
+            {TABS.map((t) => {
+              const on = route === t.id;
+              const Icon = t.icon;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => go(t.id)}
+                  className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold ${on ? 'text-blue-600' : 'text-slate-400'}`}
+                >
+                  <Icon size={22} strokeWidth={on ? 2.5 : 2} />
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
       <Toaster />
     </div>
   );
@@ -116,12 +143,12 @@ function PinGate({ onOk }: { onOk: () => void }) {
   };
   return (
     <div className="mx-auto max-w-xs space-y-4 p-6 text-center">
-      <h2 className="text-2xl font-black">請輸入管理 PIN</h2>
+      <h2 className="text-xl font-black">請輸入管理 PIN</h2>
       <input
         autoFocus
         inputMode="numeric"
         maxLength={4}
-        className="min-h-[64px] w-full rounded-xl border-4 border-black text-center font-mono text-4xl tracking-[0.5em]"
+        className="min-h-[64px] w-full rounded-2xl border border-slate-300 bg-white text-center font-mono text-4xl tracking-[0.5em]"
         value={v}
         onChange={(e) => {
           const n = e.target.value.replace(/\D/g, '').slice(0, 4);
@@ -130,7 +157,7 @@ function PinGate({ onOk }: { onOk: () => void }) {
           if (n.length === 4) submit(n);
         }}
       />
-      {bad && <p className="font-bold text-red-700">PIN 不正確</p>}
+      {bad && <p className="font-bold text-rose-600">PIN 不正確</p>}
       <Btn size="lg" className="w-full" onClick={() => (window.location.hash = '/mc')}>
         改看司儀台（唯讀）
       </Btn>

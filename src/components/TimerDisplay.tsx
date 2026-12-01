@@ -32,7 +32,7 @@ export function TimerDisplay({
 
   const shown = running ? ms : frozenMs;
   return (
-    <div className={`font-mono font-black tabular-nums leading-none tracking-tight ${className}`}>
+    <div className={`whitespace-nowrap font-mono font-black tabular-nums leading-none tracking-tight ${className}`}>
       {shown == null ? '00:00.00' : fmtTime(shown)}
     </div>
   );

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Copy, Flag, Trophy } from 'lucide-react';
 import type { EventRow, GenderType } from '../lib/types';
 import {
   awardRows,
@@ -67,7 +68,7 @@ export default function MCBoard() {
   if (latestOnly) events = events.filter((e) => e.id === latestId);
 
   return (
-    <div className="mx-auto max-w-4xl space-y-3 p-3 pb-24">
+    <div className="mx-auto max-w-4xl space-y-3 p-3 pb-6">
       <div className="space-y-2">
         <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1">
           <Chip active={gender === 'all'} onClick={() => setGender('all')}>全部</Chip>
@@ -94,7 +95,7 @@ export default function MCBoard() {
       </div>
 
       {events.length === 0 && (
-        <p className="rounded-xl border-2 border-dashed border-gray-500 p-6 text-center text-lg font-bold">
+        <p className="rounded-xl border-2 border-dashed border-slate-300 p-6 text-center text-lg font-bold">
           {latestOnly ? '還沒有任何項目完成計時' : '沒有符合條件的項目（資料若為空，請等待裁判端同步）'}
         </p>
       )}
@@ -118,14 +119,14 @@ function EventPanel({ ev, idx, isLatest }: { ev: EventRow; idx: Index; isLatest:
   }).length;
 
   return (
-    <section className={`space-y-2 rounded-2xl border-4 p-3 ${isLatest ? 'border-green-600 bg-green-50' : 'border-black bg-white'}`}>
+    <section className={`space-y-2 rounded-2xl border p-3 shadow-sm ${isLatest ? 'border-emerald-400 bg-emerald-50' : 'border-slate-200 bg-white'}`}>
       <div className="flex flex-wrap items-center gap-2 text-xl">
         <EventTitle ev={ev} />
-        {isLatest && <span className="rounded-md bg-green-600 px-2 py-0.5 text-sm font-black text-white">最新</span>}
+        {isLatest && <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-xs font-black text-white">最新</span>}
       </div>
 
       {ev.race_format === 'prelim_to_final' && checkInHeats.length === 0 && (
-        <p className="rounded-lg bg-yellow-100 px-3 py-2 font-bold">
+        <p className="rounded-xl bg-amber-100 px-3 py-2 font-bold text-amber-900">
           預賽進行中（{prelimDone}／{res.prelimHeats.length} 組完成），決賽名單尚未產生
         </p>
       )}
@@ -135,13 +136,13 @@ function EventPanel({ ev, idx, isLatest }: { ev: EventRow; idx: Index; isLatest:
         const lanes = idx.lanesByHeat[h.id] ?? [];
         const text = checkInText(ev, h, lanes, checkInHeats.length > 1);
         return (
-          <div key={h.id} className="rounded-xl border-2 border-black p-2">
+          <div key={h.id} className="rounded-xl border border-slate-300 p-2">
             <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-lg font-black">
-                🏁 決賽檢錄{checkInHeats.length > 1 ? `・${h.name}` : ''}
+              <h3 className="flex items-center gap-1.5 text-lg font-black">
+                <Flag size={18} className="text-orange-500" />決賽檢錄{checkInHeats.length > 1 ? `・${h.name}` : ''}
               </h3>
               <Btn size="sm" tone="primary" onClick={() => copyText(text, '已複製決賽檢錄名單')}>
-                📋 複製決賽檢錄名單
+                <Copy size={16} /> 複製決賽檢錄名單
               </Btn>
             </div>
             <ul className="grid grid-cols-1 gap-1 sm:grid-cols-2">
@@ -150,13 +151,13 @@ function EventPanel({ ev, idx, isLatest }: { ev: EventRow; idx: Index; isLatest:
                 .map((l) => (
                   <li
                     key={l.id}
-                    className={`flex items-center gap-2 rounded-lg border-2 px-2 py-1 ${l.status === 'DNS' ? 'border-gray-400 bg-gray-200 line-through' : 'border-black'}`}
+                    className={`flex items-center gap-2 rounded-lg border-2 px-2 py-1 ${l.status === 'DNS' ? 'border-slate-200 bg-slate-100 line-through' : 'border-slate-200'}`}
                   >
                     <span className="w-14 shrink-0 text-xl font-black">第 {l.lane_no} 道</span>
                     <span className="text-lg font-bold">
                       {l.class_name} {l.student_name}
                     </span>
-                    {l.status !== 'normal' && <span className="ml-auto rounded bg-black px-1.5 text-sm font-black text-white">{l.status}</span>}
+                    {l.status !== 'normal' && <span className="ml-auto rounded-full bg-slate-600 px-2 text-xs font-black text-white">{l.status}</span>}
                     {l.status === 'normal' && l.time_ms != null && (
                       <span className="ml-auto font-mono font-black">{fmtTimeShort(l.time_ms)}</span>
                     )}
@@ -169,16 +170,16 @@ function EventPanel({ ev, idx, isLatest }: { ev: EventRow; idx: Index; isLatest:
 
       {/* 最終頒獎 */}
       {res.finHasTimes && (
-        <div className="rounded-xl border-2 border-black p-2">
+        <div className="rounded-xl border border-slate-300 p-2">
           <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-lg font-black">🏆 最終排名（前 {ev.award_count} 名）</h3>
+            <h3 className="flex items-center gap-1.5 text-lg font-black"><Trophy size={18} className="text-amber-500" />最終排名（前 {ev.award_count} 名）</h3>
             <Btn size="sm" tone="primary" onClick={() => copyText(awardText(ev, awards), '已複製最終頒獎名單')}>
-              📋 複製最終頒獎名單
+              <Copy size={16} /> 複製最終頒獎名單
             </Btn>
           </div>
           <ul className="space-y-1">
             {awards.map((r) => (
-              <li key={r.lane.id} className="flex items-center gap-3 rounded-lg bg-gray-50 px-2 py-1">
+              <li key={r.lane.id} className="flex items-center gap-3 rounded-lg bg-slate-50 px-2 py-1">
                 <Medal rank={r.rank!} />
                 <span className="text-xl font-black">
                   {r.lane.class_name} {r.lane.student_name}
@@ -192,7 +193,7 @@ function EventPanel({ ev, idx, isLatest }: { ev: EventRow; idx: Index; isLatest:
 
       {/* 預賽成績（收合） */}
       {res.prelim && res.prelim.some((r) => r.rank != null) && (
-        <details className="rounded-xl border-2 border-gray-500 p-2">
+        <details className="rounded-xl border border-slate-300 p-2">
           <summary className="min-h-[40px] cursor-pointer text-base font-black">預賽總排名（晉級前 {ev.qualify_count} 名）</summary>
           <div className="mt-2">
             <RankTable rows={res.prelim} award={0} qualify={ev.qualify_count} />

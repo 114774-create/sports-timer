@@ -27,7 +27,7 @@ export function LaneEditDialog({ lane, onClose }: { lane: LaneRow; onClose: () =
     onClose();
   };
 
-  const field = 'min-h-[52px] w-full rounded-xl border-2 border-black px-3 text-xl';
+  const field = 'min-h-[52px] w-full rounded-xl border border-slate-300 px-3 text-lg';
   return (
     <Modal title={`編輯 第 ${lane.lane_no} 道`} onClose={onClose}>
       <div className="space-y-3">
@@ -53,8 +53,8 @@ export function LaneEditDialog({ lane, onClose }: { lane: LaneRow; onClose: () =
                 key={v}
                 type="button"
                 onClick={() => setStatus(v)}
-                className={`min-h-[52px] rounded-xl border-2 border-black text-base font-bold ${
-                  status === v ? (v === 'normal' ? 'bg-blue-700 text-white' : 'bg-black text-white') : 'bg-white'
+                className={`min-h-[52px] rounded-xl border border-slate-300 text-sm font-bold ${
+                  status === v ? (v === 'normal' ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-800 bg-slate-800 text-white') : 'bg-white text-slate-700'
                 }`}
               >
                 {label}
@@ -77,7 +77,7 @@ export function LaneEditDialog({ lane, onClose }: { lane: LaneRow; onClose: () =
             />
           </label>
         )}
-        {err && <p className="font-bold text-red-700">{err}</p>}
+        {err && <p className="font-bold text-rose-600">{err}</p>}
         <div className="grid grid-cols-2 gap-2 pt-1">
           <Btn size="lg" onClick={onClose}>
             取消

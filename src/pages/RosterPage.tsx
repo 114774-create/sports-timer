@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ArrowDown, ArrowUp, Plus } from 'lucide-react';
 import type { EventRow, GenderType, LaneRow, RaceFormat } from '../lib/types';
 import { fullEventName, getIndex } from '../lib/logic';
 import { parseImport } from '../lib/importer';
@@ -48,25 +49,25 @@ export default function RosterPage() {
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-4 p-3 pb-24">
+    <div className="mx-auto max-w-5xl space-y-4 p-3 pb-6">
       {/* 批次匯入 */}
-      <section className="rounded-2xl border-4 border-black p-3">
-        <h2 className="mb-1 text-xl font-black">批次匯入（從 Excel／Google Sheets 直接貼上）</h2>
+      <section className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
+        <h2 className="mb-1 text-lg font-black">批次匯入（從 Excel／Google Sheets 直接貼上）</h2>
         <p className="mb-2 text-sm">
           欄位順序：<b>項目名稱, 性別(男/女/混合), 賽制(預賽/直接決賽), 組別, 跑道, 班級, 姓名</b>
           。預賽項目的「組別」為預賽各組；決賽跑道由系統依預賽名次自動產生。
         </p>
         <textarea
-          className="min-h-[140px] w-full rounded-xl border-2 border-black p-2 font-mono text-sm"
+          className="min-h-[140px] w-full rounded-xl border border-slate-200 bg-slate-50 p-2 font-mono text-sm"
           placeholder={PLACEHOLDER}
           value={text}
           onChange={(e) => setText(e.target.value)}
         />
         {parsed && (
           <div className="my-2 text-sm font-bold">
-            <span className="text-green-800">解析成功 {parsed.rows.length} 筆</span>
+            <span className="text-emerald-700">解析成功 {parsed.rows.length} 筆</span>
             {parsed.errors.length > 0 && (
-              <ul className="mt-1 list-disc pl-5 text-red-700">
+              <ul className="mt-1 list-disc pl-5 text-rose-600">
                 {parsed.errors.slice(0, 6).map((e) => (
                   <li key={e}>{e}</li>
                 ))}
@@ -99,12 +100,12 @@ export default function RosterPage() {
 
       {/* 項目列表 */}
       <div className="flex items-center justify-between">
-        <h2 className="text-xl font-black">比賽項目（{idx.events.length}）</h2>
-        <Btn tone="primary" onClick={() => setFormFor('new')}>＋ 新增項目</Btn>
+        <h2 className="text-lg font-black">比賽項目（{idx.events.length}）</h2>
+        <Btn tone="primary" onClick={() => setFormFor('new')}><Plus size={18} /> 新增項目</Btn>
       </div>
 
       {idx.events.length === 0 && (
-        <p className="rounded-xl border-2 border-dashed border-gray-500 p-6 text-center text-lg font-bold">
+        <p className="rounded-xl border-2 border-dashed border-slate-300 p-6 text-center text-lg font-bold">
           尚無項目。貼上名單匯入，或按「載入範例資料」。
         </p>
       )}
@@ -112,18 +113,18 @@ export default function RosterPage() {
       {idx.events.map((ev) => {
         const heats = idx.heatsByEvent[ev.id] ?? [];
         return (
-          <details key={ev.id} className="rounded-2xl border-4 border-black bg-white" open={idx.events.length <= 3}>
+          <details key={ev.id} className="rounded-2xl border border-slate-200 bg-white shadow-sm" open={idx.events.length <= 3}>
             <summary className="flex min-h-[56px] cursor-pointer flex-wrap items-center gap-2 p-3 text-lg">
               <EventTitle ev={ev} />
-              <span className="text-sm text-gray-700">{heats.length} 組・{ev.lane_count} 道</span>
+              <span className="text-sm text-slate-600">{heats.length} 組・{ev.lane_count} 道</span>
             </summary>
-            <div className="space-y-3 border-t-2 border-black p-3">
+            <div className="space-y-3 border-t border-slate-200 p-3">
               <div className="flex flex-wrap gap-2">
                 <Btn size="sm" onClick={() => setFormFor(ev)}>項目設定</Btn>
                 {ev.race_format === 'prelim_to_final' && (
                   <Btn size="sm" tone="orange" onClick={() => setFinalFor(ev.id)}>產生決賽名單與跑道</Btn>
                 )}
-                <Btn size="sm" onClick={() => addHeat(ev.id)}>＋ 新增一組</Btn>
+                <Btn size="sm" onClick={() => addHeat(ev.id)}><Plus size={16} /> 新增一組</Btn>
                 <Btn
                   size="sm"
                   tone={confirmDel === ev.id ? 'danger' : 'default'}
@@ -144,15 +145,15 @@ export default function RosterPage() {
               {heats.map((h) => {
                 const lanes = idx.lanesByHeat[h.id] ?? [];
                 return (
-                  <div key={h.id} className="rounded-xl border-2 border-gray-500 p-2">
+                  <div key={h.id} className="rounded-xl border border-slate-200 bg-slate-50 p-2">
                     <div className="mb-2 flex items-center gap-2">
                       <input
                         key={h.name}
-                        className="min-h-[44px] w-40 rounded-lg border-2 border-black px-2 text-lg font-black"
+                        className="min-h-[44px] w-40 rounded-lg border border-slate-300 px-2 text-base font-black"
                         defaultValue={h.name}
                         onBlur={(e) => e.target.value.trim() && e.target.value !== h.name && renameHeat(h.id, e.target.value.trim())}
                       />
-                      <span className="rounded-md bg-gray-200 px-2 py-0.5 text-sm font-bold">
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-600">
                         {h.stage === 'prelim' ? '預賽' : '決賽'}
                       </span>
                       <div className="flex-1" />
@@ -183,7 +184,7 @@ export default function RosterPage() {
 }
 
 function LaneRowEditor({ lane, isFirst, isLast }: { lane: LaneRow; isFirst: boolean; isLast: boolean }) {
-  const inp = 'min-h-[44px] min-w-0 flex-1 rounded-lg border-2 border-black px-2 text-base';
+  const inp = 'min-h-[44px] min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2 text-base';
   return (
     <li className="flex items-center gap-1">
       <span className="w-12 shrink-0 text-center text-lg font-black">{lane.lane_no} 道</span>
@@ -205,19 +206,19 @@ function LaneRowEditor({ lane, isFirst, isLast }: { lane: LaneRow; isFirst: bool
         type="button"
         disabled={isFirst}
         onClick={() => movePerson(lane.heat_id, lane.lane_no, -1)}
-        className="h-11 w-11 shrink-0 rounded-lg border-2 border-black text-lg font-black disabled:opacity-30"
+        className="h-11 w-11 shrink-0 rounded-lg border border-slate-300 bg-white text-slate-700 disabled:opacity-30"
         aria-label="與上一道對調"
       >
-        ↑
+        <ArrowUp size={18} className="mx-auto" />
       </button>
       <button
         type="button"
         disabled={isLast}
         onClick={() => movePerson(lane.heat_id, lane.lane_no, 1)}
-        className="h-11 w-11 shrink-0 rounded-lg border-2 border-black text-lg font-black disabled:opacity-30"
+        className="h-11 w-11 shrink-0 rounded-lg border border-slate-300 bg-white text-slate-700 disabled:opacity-30"
         aria-label="與下一道對調"
       >
-        ↓
+        <ArrowDown size={18} className="mx-auto" />
       </button>
     </li>
   );
@@ -252,20 +253,20 @@ function EventForm({ ev, onClose }: { ev: EventRow | null; onClose: () => void }
     onClose();
   };
 
-  const seg = (active: boolean, color = 'bg-black text-white') =>
-    `min-h-[48px] flex-1 rounded-xl border-2 border-black px-2 text-base font-bold ${active ? color : 'bg-white'}`;
+  const seg = (active: boolean, color = 'bg-slate-900 text-white') =>
+    `min-h-[48px] flex-1 rounded-xl border border-slate-300 px-2 text-sm font-bold ${active ? color : 'bg-white text-slate-700'}`;
 
   return (
     <Modal title={ev ? `項目設定：${fullEventName(ev)}` : '新增比賽項目'} onClose={onClose}>
       <div className="space-y-3">
         <label className="block">
           <span className="text-sm font-bold">項目名稱（例：三年級 60 公尺）</span>
-          <input className="min-h-[52px] w-full rounded-xl border-2 border-black px-3 text-xl" value={name} onChange={(e) => setName(e.target.value)} />
+          <input className="min-h-[52px] w-full rounded-xl border border-slate-300 px-3 text-lg" value={name} onChange={(e) => setName(e.target.value)} />
         </label>
         <div>
           <span className="text-sm font-bold">性別組別</span>
           <div className="mt-1 flex gap-2">
-            <button type="button" className={seg(gender === 'male', 'bg-blue-600 text-white')} onClick={() => setGender('male')}>男子組</button>
+            <button type="button" className={seg(gender === 'male', 'bg-blue-600 text-white border-blue-600')} onClick={() => setGender('male')}>男子組</button>
             <button type="button" className={seg(gender === 'female', 'bg-rose-500 text-white')} onClick={() => setGender('female')}>女子組</button>
             <button type="button" className={seg(gender === 'mixed', 'bg-purple-600 text-white')} onClick={() => setGender('mixed')}>男女混合</button>
           </div>
@@ -281,16 +282,16 @@ function EventForm({ ev, onClose }: { ev: EventRow | null; onClose: () => void }
           {format === 'prelim_to_final' && (
             <label className="block">
               <span className="text-sm font-bold">晉級決賽人數</span>
-              <input type="number" min={1} max={16} className="min-h-[52px] w-full rounded-xl border-2 border-black px-3 text-xl" value={qualify} onChange={(e) => setQualify(parseInt(e.target.value, 10) || 1)} />
+              <input type="number" min={1} max={16} className="min-h-[52px] w-full rounded-xl border border-slate-300 px-3 text-lg" value={qualify} onChange={(e) => setQualify(parseInt(e.target.value, 10) || 1)} />
             </label>
           )}
           <label className="block">
             <span className="text-sm font-bold">跑道數</span>
-            <input type="number" min={1} max={16} className="min-h-[52px] w-full rounded-xl border-2 border-black px-3 text-xl" value={lanes} onChange={(e) => setLanes(parseInt(e.target.value, 10) || 1)} />
+            <input type="number" min={1} max={16} className="min-h-[52px] w-full rounded-xl border border-slate-300 px-3 text-lg" value={lanes} onChange={(e) => setLanes(parseInt(e.target.value, 10) || 1)} />
           </label>
         </div>
         {ev && ev.race_format !== format && (
-          <p className="text-sm font-bold text-red-700">提醒：變更賽制不會自動調整既有的組別，建議先清空後重建。</p>
+          <p className="text-sm font-bold text-rose-600">提醒：變更賽制不會自動調整既有的組別，建議先清空後重建。</p>
         )}
         <div className="grid grid-cols-2 gap-2">
           <Btn size="lg" onClick={onClose}>取消</Btn>

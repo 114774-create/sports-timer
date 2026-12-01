@@ -4,7 +4,9 @@ import { fullEventName, getIndex, heatDone, heatRanks, isActive, qualifyInfo } f
 import { clearTime, recordTime, resetHeatTimes, swapPeople, useDB } from '../store/store';
 import { startTimer, stopTimer, useRun } from '../store/timer';
 import { useWakeLock } from '../hooks/useWakeLock';
-import { Btn, Chip, GenderBadge, FormatBadge, vibrate } from '../components/ui';
+import { ArrowLeftRight, Flag, Lightbulb, Play, RotateCcw, Square, Undo2, Check } from 'lucide-react';
+import { Chip, Modal, vibrate } from '../components/ui';
+import { setHeaderInfo } from '../components/headerStore';
 import { LaneCard } from '../components/LaneCard';
 import { LaneEditDialog } from '../components/LaneEditDialog';
 import { FinalDialog } from '../components/FinalDialog';
@@ -35,6 +37,8 @@ export default function TimingPage() {
   const [flashId, setFlashId] = useState<string | null>(null);
   const [armedReset, setArmedReset] = useState(false);
   const [finalOpen, setFinalOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const activeChip = useRef<HTMLButtonElement | null>(null);
   const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const events = idx.events.filter((e) => gender === 'all' || e.gender_type === gender);
@@ -76,9 +80,23 @@ export default function TimingPage() {
     if (!allRecorded) allDoneNotified.current = false;
   }, [running, allRecorded]);
 
+  // 把目前項目／組別顯示在頂部 Header（點擊開啟項目選擇）
+  useEffect(() => {
+    if (!ev || !heat) {
+      setHeaderInfo({ title: '計時', onPress: () => setPickerOpen(true) });
+    } else {
+      setHeaderInfo({ title: fullEventName(ev), sub: heat.name, onPress: () => setPickerOpen(true) });
+    }
+    return () => setHeaderInfo(null);
+  }, [ev, heat]);
+
+  useEffect(() => {
+    activeChip.current?.scrollIntoView({ inline: 'center', block: 'nearest' });
+  }, [heat?.id]);
+
   if (!ev || !heat) {
     return (
-      <div className="p-6 text-center text-xl font-bold">
+      <div className="p-6 text-center text-lg font-bold text-slate-600">
         目前沒有賽程。請到「名單」頁批次匯入，或按「載入範例資料」直接試用。
       </div>
     );
@@ -159,122 +177,138 @@ export default function TimingPage() {
   const hasFinal = heats.some((h) => h.stage === 'final');
 
   const timerSkin = running
-    ? 'bg-[#22e05a] text-black border-green-900'
+    ? 'bg-emerald-600 text-white border-emerald-700'
     : thisDone
-      ? 'bg-[#0a2a73] text-white border-[#0a2a73]'
-      : 'bg-white text-black border-black';
+      ? 'bg-slate-800 text-white border-slate-800'
+      : 'bg-white text-slate-900 border-slate-200';
+  const subText = running ? 'text-emerald-100' : thisDone ? 'text-slate-300' : 'text-slate-500';
+  const iconBtn =
+    'flex h-11 w-10 shrink-0 items-center justify-center rounded-xl border active:scale-95 disabled:opacity-30';
+  const iconTone = running || thisDone ? 'border-white/25 bg-white/15 text-white' : 'border-slate-200 bg-slate-50 text-slate-700';
+
+  const n = lanes.length;
+  const rows = Math.max(1, Math.ceil(n / 2));
 
   return (
-    <div className="mx-auto max-w-5xl space-y-3 p-3">
-      {/* 項目選擇 */}
-      <div className="space-y-2">
-        <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1">
-          <Chip active={gender === 'all'} onClick={() => setGender('all')}>全部</Chip>
-          <Chip active={gender === 'male'} onClick={() => setGender('male')}>男子組</Chip>
-          <Chip active={gender === 'female'} onClick={() => setGender('female')}>女子組</Chip>
-          <Chip active={gender === 'mixed'} onClick={() => setGender('mixed')}>男女混合</Chip>
+    <div className="mx-auto flex h-full max-w-3xl flex-col gap-2 p-2">
+      {/* 計時操作列：左大計時數字，右精簡按鈕 */}
+      <div className={`flex shrink-0 items-center gap-2 rounded-2xl border px-3 py-2 shadow-sm ${timerSkin}`}>
+        <div className="min-w-0 flex-1">
+          <TimerDisplay running={running} frozenMs={frozen} className="text-[clamp(1.6rem,7.2vw,2.6rem)]" />
+          <div className={`mt-1 flex items-center gap-1 truncate text-[11px] font-bold ${runningElsewhere ? 'text-rose-600' : subText}`}>
+            {runningElsewhere ? (
+              <>「{runningHeat?.name}」計時中</>
+            ) : (
+              <>
+                已完成 {doneCount}／{activeLanes.length}
+                {wake && <Lightbulb size={12} className="ml-1" aria-label="螢幕恆亮" />}
+              </>
+            )}
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <select
-            className="min-h-[52px] min-w-0 flex-1 rounded-xl border-2 border-black bg-white px-3 text-lg font-bold"
-            value={ev.id}
-            onChange={(e) => choose(e.target.value)}
+        <div className="flex shrink-0 items-center gap-1">
+          {running ? (
+            <button
+              type="button"
+              onClick={onStop}
+              className="flex h-11 w-14 shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl bg-rose-600 text-[11px] font-black text-white active:scale-95"
+            >
+              <Square size={18} fill="currentColor" />
+              停止
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onStart}
+              className="flex h-11 w-14 shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl bg-emerald-600 text-[11px] font-black text-white shadow-sm active:scale-95"
+            >
+              <Play size={18} fill="currentColor" />
+              開始
+            </button>
+          )}
+          <button type="button" aria-label="復原上一個" disabled={undoStack.length === 0} onClick={onUndo} className={`${iconBtn} ${iconTone}`}>
+            <Undo2 size={20} />
+          </button>
+          <button
+            type="button"
+            aria-label="全部重設"
+            onClick={onReset}
+            className={`${iconBtn} ${armedReset ? 'border-rose-600 bg-rose-600 text-white' : iconTone}`}
           >
-            {events.map((e) => (
-              <option key={e.id} value={e.id}>
-                {fullEventName(e)}（{e.race_format === 'prelim_to_final' ? '預賽＋決賽' : '直接決賽'}）
-              </option>
-            ))}
-          </select>
-          <GenderBadge g={ev.gender_type} big />
+            {armedReset ? <Check size={20} /> : <RotateCcw size={20} />}
+          </button>
+          <button
+            type="button"
+            aria-label="對調跑道人員"
+            onClick={() => {
+              setSwapMode(!swapMode);
+              setSwapFirst(null);
+            }}
+            className={`${iconBtn} ${swapMode ? 'border-orange-500 bg-orange-500 text-white' : iconTone}`}
+          >
+            <ArrowLeftRight size={20} />
+          </button>
         </div>
       </div>
 
-      {/* 組別導覽 */}
-      <div className="flex items-center gap-2">
-        <Btn disabled={heatIdx <= 0} onClick={() => choose(ev.id, heats[heatIdx - 1].id)}>‹ 上一組</Btn>
-        <div className="flex min-w-0 flex-1 gap-2 overflow-x-auto pb-1">
-          {heats.map((h) => {
-            const d = heatDone(idx.lanesByHeat[h.id] ?? []);
-            const active = h.id === heat.id;
-            const isRun = run?.heatId === h.id;
-            return (
-              <button
-                key={h.id}
-                type="button"
-                onClick={() => choose(ev.id, h.id)}
-                className={`min-h-[48px] shrink-0 rounded-xl border-2 px-3 text-base font-black ${
-                  active ? 'border-black bg-black text-white' : d ? 'border-[#0a2a73] bg-blue-100 text-[#0a2a73]' : 'border-black bg-white'
-                } ${isRun ? 'ring-4 ring-green-500' : ''}`}
-              >
-                {d ? '✓ ' : ''}
-                {h.stage === 'final' && ev.race_format === 'prelim_to_final' ? '🏁 ' : ''}
-                {h.name}
-              </button>
-            );
-          })}
-        </div>
-        <Btn disabled={heatIdx >= heats.length - 1} onClick={() => choose(ev.id, heats[heatIdx + 1].id)}>下一組 ›</Btn>
-      </div>
-
-      {prelimAllDone && !hasFinal && (
-        <Btn size="lg" tone="orange" className="w-full" onClick={() => setFinalOpen(true)}>
-          預賽全部完成 → 產生決賽名單與跑道
-        </Btn>
-      )}
-
-      {/* 大型計時器 */}
-      <div className={`rounded-2xl border-4 p-3 ${timerSkin}`}>
-        <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-base font-bold">
-          <span className="flex items-center gap-2">
-            {heat.name}
-            <FormatBadge f={ev.race_format} />
-            {heat.stage === 'final' && ev.race_format === 'prelim_to_final' && <span>（決賽）</span>}
-          </span>
-          <span>
-            已完成 {doneCount}／{activeLanes.length}
-            {wake ? '　💡恆亮' : ''}
-          </span>
-        </div>
-        <TimerDisplay running={running} frozenMs={frozen} className="text-center text-[clamp(3.5rem,18vw,8rem)]" />
-        {runningElsewhere && (
-          <p className="mt-1 text-center font-bold text-red-700">「{runningHeat?.name}」正在計時中</p>
-        )}
-      </div>
-
-      {/* 控制列 */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {running ? (
-          <Btn size="lg" tone="danger" onClick={onStop}>■ 停止計時</Btn>
+      {/* 固定高度提示列：對調提示 ／ 重設確認 ／ 組別（高度恆定，不推動下方） */}
+      <div className="h-10 shrink-0">
+        {swapMode ? (
+          <div className="flex h-full items-center justify-center rounded-xl bg-orange-500 px-3 text-center text-xs font-black leading-tight text-white">
+            {swapFirst
+              ? `已選第 ${db.lanes[swapFirst]?.lane_no} 道，請點第二個跑道（只換姓名，秒數不動）`
+              : '對調模式：依序點兩個跑道，只交換班級與姓名，秒數與名次不動'}
+          </div>
+        ) : armedReset ? (
+          <div className="flex h-full items-center justify-center rounded-xl bg-rose-600 px-3 text-xs font-black text-white">
+            再按一次 ✓ 確認重設本組全部秒數
+          </div>
         ) : (
-          <Btn size="lg" tone="green" onClick={onStart}>▶ 開始計時</Btn>
+          <div className="-mx-2 flex h-full items-center gap-2 overflow-x-auto px-2">
+            {heats.map((h) => {
+              const d = heatDone(idx.lanesByHeat[h.id] ?? []);
+              const active = h.id === heat.id;
+              const isRun = run?.heatId === h.id;
+              return (
+                <button
+                  key={h.id}
+                  ref={active ? activeChip : undefined}
+                  type="button"
+                  onClick={() => choose(ev.id, h.id)}
+                  className={`flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-3 text-sm font-black ${
+                    active
+                      ? 'border-slate-900 bg-slate-900 text-white'
+                      : d
+                        ? 'border-blue-200 bg-blue-50 text-blue-700'
+                        : 'border-slate-200 bg-white text-slate-700'
+                  } ${isRun ? 'ring-2 ring-emerald-500' : ''}`}
+                >
+                  {d && <Check size={14} />}
+                  {h.stage === 'final' && ev.race_format === 'prelim_to_final' && <Flag size={13} />}
+                  {h.name}
+                </button>
+              );
+            })}
+            {prelimAllDone && !hasFinal && (
+              <button
+                type="button"
+                onClick={() => setFinalOpen(true)}
+                className="flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-orange-500 px-3 text-sm font-black text-white"
+              >
+                <Flag size={14} />
+                產生決賽
+              </button>
+            )}
+          </div>
         )}
-        <Btn size="lg" disabled={undoStack.length === 0} onClick={onUndo}>↶ 復原上一個</Btn>
-        <Btn size="lg" tone={armedReset ? 'danger' : 'default'} onClick={onReset}>
-          {armedReset ? '再按一次確認重設' : '全部重設'}
-        </Btn>
-        <Btn
-          size="lg"
-          tone={swapMode ? 'orange' : 'default'}
-          onClick={() => {
-            setSwapMode(!swapMode);
-            setSwapFirst(null);
-          }}
-        >
-          ⇄ 對調跑道人員
-        </Btn>
       </div>
 
-      {swapMode && (
-        <div className="rounded-xl border-4 border-orange-500 bg-orange-100 p-3 text-center text-lg font-black">
-          對調模式：依序點兩個跑道，只交換「班級與姓名」，秒數與名次不動
-          {swapFirst && <div className="text-base">已選第 {db.lanes[swapFirst]?.lane_no} 道，請點第二個跑道</div>}
-        </div>
-      )}
-
-      {/* 跑道卡片 */}
-      <div className="grid grid-cols-2 gap-3 pb-24 landscape:grid-cols-4 lg:grid-cols-4">
-        {lanes.map((l) => (
+      {/* 跑道網格：flex-1 撐滿剩餘高度，不捲動；奇數最後一道橫跨兩欄 */}
+      <div
+        className="grid min-h-0 flex-1 grid-cols-2 gap-2"
+        style={{ gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))`, touchAction: 'none' }}
+      >
+        {lanes.map((l, i) => (
           <LaneCard
             key={l.id}
             lane={l}
@@ -283,6 +317,8 @@ export default function TimingPage() {
             swapMode={swapMode}
             swapSelected={swapFirst === l.id}
             flash={flashId === l.id}
+            compact={n > 6}
+            wide={n % 2 === 1 && i === n - 1}
             onPress={(ms) => onPress(l, ms)}
             onClickSwap={() => onSwapClick(l)}
             onEdit={() => setEditing(l.id)}
@@ -290,6 +326,40 @@ export default function TimingPage() {
         ))}
       </div>
 
+      {pickerOpen && (
+        <Modal title="選擇比賽項目" onClose={() => setPickerOpen(false)}>
+          <div className="space-y-3">
+            <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
+              <Chip active={gender === 'all'} onClick={() => setGender('all')}>全部</Chip>
+              <Chip active={gender === 'male'} onClick={() => setGender('male')}>男子組</Chip>
+              <Chip active={gender === 'female'} onClick={() => setGender('female')}>女子組</Chip>
+              <Chip active={gender === 'mixed'} onClick={() => setGender('mixed')}>男女混合</Chip>
+            </div>
+            <ul className="space-y-2">
+              {events.map((e) => (
+                <li key={e.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      choose(e.id);
+                      setPickerOpen(false);
+                    }}
+                    className={`flex min-h-[52px] w-full items-center justify-between gap-2 rounded-xl border px-3 text-left ${
+                      e.id === ev.id ? 'border-blue-500 bg-blue-50' : 'border-slate-200 bg-white'
+                    }`}
+                  >
+                    <span className="min-w-0 truncate font-bold">{fullEventName(e)}</span>
+                    <span className="shrink-0 text-xs font-bold text-slate-500">
+                      {e.race_format === 'prelim_to_final' ? '預賽＋決賽' : '直接決賽'}
+                    </span>
+                  </button>
+                </li>
+              ))}
+              {events.length === 0 && <li className="p-4 text-center text-sm font-bold text-slate-500">沒有符合的項目</li>}
+            </ul>
+          </div>
+        </Modal>
+      )}
       {editing && db.lanes[editing] && (
         <LaneEditDialog key={editing} lane={db.lanes[editing]} onClose={() => setEditing(null)} />
       )}
