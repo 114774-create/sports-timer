@@ -2,7 +2,9 @@ import { useState } from 'react';
 import type { LaneRow, LaneStatus } from '../lib/types';
 import { fmtTimeShort, parseTime } from '../lib/logic';
 import { editLane } from '../store/store';
+import { UserSearch } from 'lucide-react';
 import { Btn, Modal } from './ui';
+import { StudentPicker } from './StudentPicker';
 
 /** 單格快速編輯：改姓名、補登臨時選手、標記 DNS / DNF、補登或清除秒數 */
 export function LaneEditDialog({ lane, onClose }: { lane: LaneRow; onClose: () => void }) {
@@ -11,6 +13,7 @@ export function LaneEditDialog({ lane, onClose }: { lane: LaneRow; onClose: () =
   const [status, setStatus] = useState<LaneStatus>(lane.status);
   const [time, setTime] = useState(fmtTimeShort(lane.time_ms));
   const [err, setErr] = useState('');
+  const [picking, setPicking] = useState(false);
 
   const save = () => {
     let t: number | null = null;
@@ -31,6 +34,9 @@ export function LaneEditDialog({ lane, onClose }: { lane: LaneRow; onClose: () =
   return (
     <Modal title={`編輯 第 ${lane.lane_no} 道`} onClose={onClose}>
       <div className="space-y-3">
+        <Btn tone="primary" className="w-full" onClick={() => setPicking(true)}>
+          <UserSearch size={18} /> 從名冊挑選選手
+        </Btn>
         <label className="block">
           <span className="text-sm font-bold">班級</span>
           <input className={field} value={cls} onChange={(e) => setCls(e.target.value)} inputMode="text" />
@@ -87,6 +93,16 @@ export function LaneEditDialog({ lane, onClose }: { lane: LaneRow; onClose: () =
           </Btn>
         </div>
       </div>
+      {picking && (
+        <StudentPicker
+          lane={lane}
+          onClose={() => setPicking(false)}
+          onPick={(c, n) => {
+            setCls(c);
+            setName(n);
+          }}
+        />
+      )}
     </Modal>
   );
 }

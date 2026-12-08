@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { LS_PREFIX, type GenderType, type LaneRow } from '../lib/types';
-import { fullEventName, getIndex, heatDone, heatRanks, isActive, qualifyInfo } from '../lib/logic';
+import { fullEventName, getIndex, hasPerson, heatDone, heatRanks, isActive, qualifyInfo } from '../lib/logic';
 import { clearTime, recordTime, resetHeatTimes, swapPeople, useDB } from '../store/store';
 import { startTimer, stopTimer, useRun } from '../store/timer';
 import { useWakeLock } from '../hooks/useWakeLock';
@@ -186,7 +186,10 @@ export default function TimingPage() {
     'flex h-11 w-10 shrink-0 items-center justify-center rounded-xl border active:scale-95 disabled:opacity-30';
   const iconTone = running || thisDone ? 'border-white/25 bg-white/15 text-white' : 'border-slate-200 bg-slate-50 text-slate-700';
 
-  const n = lanes.length;
+  // 只顯示到「最後一位有人的跑道」：5 道只排 4 人就只出現 1～4 道（整組都沒人時才全部顯示，方便補人）
+  const lastPerson = lanes.reduce((m, l) => (hasPerson(l) ? Math.max(m, l.lane_no) : m), 0);
+  const shownLanes = lastPerson > 0 ? lanes.filter((l) => l.lane_no <= lastPerson) : lanes;
+  const n = shownLanes.length;
   const rows = Math.max(1, Math.ceil(n / 2));
 
   return (
@@ -308,7 +311,7 @@ export default function TimingPage() {
         className="grid min-h-0 flex-1 grid-cols-2 gap-2"
         style={{ gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))`, touchAction: 'none' }}
       >
-        {lanes.map((l, i) => (
+        {shownLanes.map((l, i) => (
           <LaneCard
             key={l.id}
             lane={l}

@@ -2,6 +2,9 @@
 -- 校園運動會計時系統 — Supabase 建表腳本（共用資料庫・命名空間隔離版）
 -- 使用方式：Supabase 後台 → SQL Editor → New query → 貼上整份 → Run
 --
+-- 【升級說明】舊版已部署過：直接把整份重新執行一次即可，只會新增 sports_timer_students（含索引、Realtime、RLS），
+--   既有三張表與資料不受影響。
+--
 -- 隔離原則：
 --   * 本腳本只建立、只修改 sports_timer_ 開頭的物件
 --   * 不含 DROP / TRUNCATE / DELETE / DROP PUBLICATION / FOR ALL TABLES
@@ -60,20 +63,37 @@ create table if not exists public.sports_timer_lanes (
   constraint sports_timer_lanes_heat_lane_uq unique (heat_id, lane_no)
 );
 
+-- 全校學生名冊（下拉選單排道、匯入橫向跑道表時自動補班級）
+-- 班級為選填（小校可留空）；grade 為 1～9（一年級～九年級）
+create table if not exists public.sports_timer_students (
+  id          text primary key,
+  grade       int     not null,
+  class_name  text    not null default '',
+  gender      text    not null,
+  name        text    not null,
+  updated_at  bigint  not null default (extract(epoch from now()) * 1000)::bigint,
+  constraint sports_timer_students_grade_chk  check (grade between 1 and 9),
+  constraint sports_timer_students_gender_chk check (gender in ('male','female'))
+);
+
+create index if not exists sports_timer_students_grade_idx on public.sports_timer_students(grade);
+create index if not exists sports_timer_students_name_idx  on public.sports_timer_students(name);
+
 create index if not exists sports_timer_heats_event_idx on public.sports_timer_heats(event_id);
 create index if not exists sports_timer_lanes_heat_idx  on public.sports_timer_lanes(heat_id);
 
--- ---------- 2. Realtime Replication（只針對本專案三張表） ----------
--- replica identity full 只影響這三張表，讓 DELETE 事件帶有舊資料
+-- ---------- 2. Realtime Replication（只針對本專案四張表） ----------
+-- replica identity full 只影響這四張表，讓 DELETE 事件帶有舊資料
 alter table public.sports_timer_events replica identity full;
 alter table public.sports_timer_heats  replica identity full;
 alter table public.sports_timer_lanes  replica identity full;
+alter table public.sports_timer_students replica identity full;
 
 -- 只執行 ALTER PUBLICATION ... ADD TABLE；已加入則略過，因此可重複執行不報錯
 do $$
 declare t text;
 begin
-  foreach t in array array['sports_timer_events','sports_timer_heats','sports_timer_lanes'] loop
+  foreach t in array array['sports_timer_events','sports_timer_heats','sports_timer_lanes','sports_timer_students'] loop
     if not exists (
       select 1 from pg_publication_tables
       where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t
@@ -83,18 +103,19 @@ begin
   end loop;
 end $$;
 
--- ---------- 3. RLS（開發測試用：anon 可完全讀寫，僅作用於本專案三張表） ----------
--- ⚠ 代表任何拿到 anon key 的人都能改這三張表的資料。
+-- ---------- 3. RLS（開發測試用：anon 可完全讀寫，僅作用於本專案四張表） ----------
+-- ⚠ 代表任何拿到 anon key 的人都能改這四張表的資料。
 --   運動會當天內部使用沒問題；長期公開部署請改為「司儀台唯讀 + 裁判端登入」。
 alter table public.sports_timer_events enable row level security;
 alter table public.sports_timer_heats  enable row level security;
 alter table public.sports_timer_lanes  enable row level security;
+alter table public.sports_timer_students enable row level security;
 
 -- 政策只在「不存在」時才建立（不使用 DROP POLICY）
 do $$
 declare t text;
 begin
-  foreach t in array array['sports_timer_events','sports_timer_heats','sports_timer_lanes'] loop
+  foreach t in array array['sports_timer_events','sports_timer_heats','sports_timer_lanes','sports_timer_students'] loop
     if not exists (
       select 1 from pg_policies
       where schemaname = 'public' and tablename = t and policyname = 'sports_timer_dev_all'
@@ -114,7 +135,8 @@ end $$;
 -- heats / lanes 比照辦理，裁判端改用 Supabase Auth 登入。
 
 -- ---------- 5.（選用）移除本專案 ----------
--- 只會移除 sports_timer_ 開頭的三張表（lanes → heats → events），請確認後再手動執行：
+-- 只會移除 sports_timer_ 開頭的四張表（students、lanes → heats → events），請確認後再手動執行：
+--   drop table if exists public.sports_timer_students;
 --   drop table if exists public.sports_timer_lanes;
 --   drop table if exists public.sports_timer_heats;
 --   drop table if exists public.sports_timer_events;

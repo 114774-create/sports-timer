@@ -27,6 +27,8 @@ export interface SyncStatus {
   pending: number;
   lastSync: number | null;
   message: string;
+  /** 雲端尚未建立 sports_timer_students（未執行新版 schema.sql）：名冊只存本機，不影響其他同步 */
+  studentsMissing: boolean;
 }
 
 let status: SyncStatus = {
@@ -34,6 +36,7 @@ let status: SyncStatus = {
   pending: 0,
   lastSync: null,
   message: '',
+  studentsMissing: false,
 };
 const statusListeners = new Set<() => void>();
 
@@ -46,6 +49,8 @@ let firstPullDone = false;
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let lastSync: number | null = null;
+let studentsMissing = false;
+let studentsChannelStarted = false;
 
 function recompute() {
   const pending = role === 'judge' ? Object.keys(getState().queue).length : 0;
@@ -55,16 +60,28 @@ function recompute() {
   else if (lastError) state = 'offline';
   else if (flushing || pending > 0 || !rtConnected || !firstPullDone) state = 'syncing';
   else state = 'synced';
-  const next: SyncStatus = { state, pending, lastSync, message: lastError ?? '' };
+  const next: SyncStatus = { state, pending, lastSync, message: lastError ?? '', studentsMissing };
   if (
     next.state !== status.state ||
     next.pending !== status.pending ||
     next.lastSync !== status.lastSync ||
-    next.message !== status.message
+    next.message !== status.message ||
+    next.studentsMissing !== status.studentsMissing
   ) {
     status = next;
     statusListeners.forEach((l) => l());
   }
+}
+
+/** 資料表不存在（PostgREST PGRST205 / Postgres 42P01）：只用於選用的 students 表 */
+function isMissingTable(e: unknown): boolean {
+  const x = e as { code?: string; message?: string; status?: number } | null;
+  return (
+    x?.code === 'PGRST205' ||
+    x?.code === '42P01' ||
+    x?.status === 404 ||
+    /could not find the table|does not exist|schema cache/i.test(x?.message ?? '')
+  );
 }
 
 const isNetworkError = (msg: string) => /fetch|network|load failed|timeout|abort/i.test(msg);
@@ -91,17 +108,34 @@ async function flush() {
         .filter((o) => o.table === t && o.op === 'upsert')
         .map((o) => (s[t] as Record<string, unknown>)[o.id])
         .filter(Boolean);
-      for (let i = 0; i < rows.length; i += 200) {
-        const { error } = await supabase.from(TABLES[t]).upsert(rows.slice(i, i + 200));
-        if (error) throw error;
+      try {
+        for (let i = 0; i < rows.length; i += 200) {
+          const { error } = await supabase.from(TABLES[t]).upsert(rows.slice(i, i + 200));
+          if (error) throw error;
+        }
+      } catch (e) {
+        if (t === 'students' && isMissingTable(e)) {
+          studentsMissing = true; // 名冊只留本機；丟棄佇列避免永遠顯示「待傳」
+          ackQueue(q.filter((o) => o.table === 'students'));
+          continue;
+        }
+        throw e;
       }
     }
     // delete：子 → 父
     for (const t of [...TABLE_NAMES].reverse()) {
       const ids = q.filter((o) => o.table === t && o.op === 'delete').map((o) => o.id);
-      for (let i = 0; i < ids.length; i += 100) {
-        const { error } = await supabase.from(TABLES[t]).delete().in('id', ids.slice(i, i + 100));
-        if (error) throw error;
+      try {
+        for (let i = 0; i < ids.length; i += 100) {
+          const { error } = await supabase.from(TABLES[t]).delete().in('id', ids.slice(i, i + 100));
+          if (error) throw error;
+        }
+      } catch (e) {
+        if (t === 'students' && isMissingTable(e)) {
+          studentsMissing = true;
+          continue;
+        }
+        throw e;
       }
     }
     ackQueue(q);
@@ -143,16 +177,23 @@ async function fetchAll(t: TableName) {
       .select('*')
       .order('id')
       .range(from, from + 999);
-    if (error) throw error;
+    if (error) {
+      if (t === 'students' && isMissingTable(error)) {
+        studentsMissing = true;
+        return [];
+      }
+      throw error;
+    }
     out.push(...((data ?? []) as { id: string; updated_at: number }[]));
     if (!data || data.length < 1000) break;
   }
+  if (t === 'students') studentsMissing = false;
   return out;
 }
 
 async function fetchEverything() {
-  const [events, heats, lanes] = await Promise.all(TABLE_NAMES.map(fetchAll));
-  return { events, heats, lanes };
+  const [events, heats, lanes, students] = await Promise.all(TABLE_NAMES.map(fetchAll));
+  return { events, heats, lanes, students };
 }
 
 async function pullAll() {
@@ -167,6 +208,7 @@ async function pullAll() {
     }
     lastError = null;
     lastSync = Date.now();
+    startStudentsChannel();
   } catch (e) {
     const msg = e instanceof Error ? e.message : String((e as { message?: string })?.message ?? e);
     lastError = isNetworkError(msg) ? '網路中斷' : `讀取錯誤：${msg}`;
@@ -177,6 +219,28 @@ async function pullAll() {
 }
 
 /* ---------------- 啟動 / 公開 API ---------------- */
+const CORE_TABLES: TableName[] = ['events', 'heats', 'lanes'];
+
+/**
+ * 名冊用獨立的 Realtime channel，且等第一次拉取確認資料表存在才訂閱：
+ * 即使還沒執行新版 schema.sql，也不會影響賽程／計時的同步。
+ */
+function startStudentsChannel() {
+  if (!supabase || studentsChannelStarted || studentsMissing) return;
+  studentsChannelStarted = true;
+  supabase
+    .channel(`${REALTIME_CHANNEL}-students`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: TABLES.students }, (p) => {
+      if (p.eventType === 'DELETE') {
+        const id = (p.old as { id?: string })?.id;
+        if (id) applyRemote('students', [], [id]);
+      } else {
+        applyRemote('students', [p.new as { id: string; updated_at: number }]);
+      }
+    })
+    .subscribe();
+}
+
 export function startSync() {
   if (started || !supabase) return;
   started = true;
@@ -200,7 +264,7 @@ export function startSync() {
   }, 30000);
 
   const ch = supabase.channel(REALTIME_CHANNEL);
-  for (const t of TABLE_NAMES) {
+  for (const t of CORE_TABLES) {
     ch.on('postgres_changes', { event: '*', schema: 'public', table: TABLES[t] }, (p) => {
       if (p.eventType === 'DELETE') {
         const id = (p.old as { id?: string })?.id;
@@ -236,7 +300,7 @@ export function syncNow() {
 export async function pullOverwrite(): Promise<void> {
   if (!supabase) throw new Error('未設定 Supabase');
   const remote = await fetchEverything();
-  overwriteLocal(remote);
+  overwriteLocal(studentsMissing ? { events: remote.events, heats: remote.heats, lanes: remote.lanes } : remote);
   lastSync = Date.now();
   recompute();
 }
@@ -246,7 +310,10 @@ export async function pushOverwrite(): Promise<void> {
   if (!supabase) throw new Error('未設定 Supabase');
   for (const t of [...TABLE_NAMES].reverse()) {
     const { error } = await supabase.from(TABLES[t]).delete().neq('id', '');
-    if (error) throw error;
+    if (error) {
+      if (t === 'students' && isMissingTable(error)) continue;
+      throw error;
+    }
   }
   enqueueAll();
   await flush();

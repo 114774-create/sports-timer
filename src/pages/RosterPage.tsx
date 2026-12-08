@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowDown, ArrowUp, Plus } from 'lucide-react';
+import { ArrowDown, ArrowUp, Plus, UserSearch, Wand2 } from 'lucide-react';
 import type { EventRow, GenderType, LaneRow, RaceFormat } from '../lib/types';
 import { fullEventName, getIndex } from '../lib/logic';
 import { parseImport } from '../lib/importer';
@@ -18,6 +18,10 @@ import {
 } from '../store/store';
 import { Btn, EventTitle, Modal } from '../components/ui';
 import { FinalDialog } from '../components/FinalDialog';
+import { GridImportPanel } from '../components/GridImportPanel';
+import { StudentPicker } from '../components/StudentPicker';
+import { AutoAssignDialog } from '../components/AutoAssignDialog';
+import StudentsPanel from './StudentsPanel';
 import { toast } from '../components/toastStore';
 
 const PLACEHOLDER = `項目名稱\t性別\t賽制\t組別\t跑道\t班級\t姓名
@@ -27,11 +31,29 @@ const PLACEHOLDER = `項目名稱\t性別\t賽制\t組別\t跑道\t班級\t姓�
 
 export default function RosterPage() {
   const db = useDB();
+  const [tab, setTab] = useState<'schedule' | 'students'>('schedule');
+  const n = Object.keys(db.students).length;
+  const seg = (on: boolean) =>
+    `h-10 flex-1 rounded-full text-sm font-black ${on ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`;
+  return (
+    <div className="mx-auto max-w-5xl space-y-3 p-3 pb-6">
+      <div className="flex rounded-full bg-slate-200 p-1">
+        <button type="button" className={seg(tab === 'schedule')} onClick={() => setTab('schedule')}>賽程與跑道</button>
+        <button type="button" className={seg(tab === 'students')} onClick={() => setTab('students')}>全校學生名冊（{n}）</button>
+      </div>
+      {tab === 'schedule' ? <ScheduleTab /> : <StudentsPanel />}
+    </div>
+  );
+}
+
+function ScheduleTab() {
+  const db = useDB();
   const idx = getIndex(db);
   const [text, setText] = useState('');
   const [formFor, setFormFor] = useState<EventRow | 'new' | null>(null);
   const [finalFor, setFinalFor] = useState<string | null>(null);
   const [confirmDel, setConfirmDel] = useState<string | null>(null);
+  const [assignFor, setAssignFor] = useState<string | null>(null);
 
   const parsed = text.trim() ? parseImport(text) : null;
   const hasData = idx.events.length > 0;
@@ -49,9 +71,13 @@ export default function RosterPage() {
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-4 p-3 pb-6">
-      {/* 批次匯入 */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
+    <div className="space-y-4">
+      <GridImportPanel />
+
+      {/* 直式批次匯入（備用） */}
+      <details className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
+        <summary className="flex min-h-[40px] cursor-pointer items-center text-base font-black">直式批次匯入（備用）</summary>
+        <div className="mt-2">
         <h2 className="mb-1 text-lg font-black">批次匯入（從 Excel／Google Sheets 直接貼上）</h2>
         <p className="mb-2 text-sm">
           欄位順序：<b>項目名稱, 性別(男/女/混合), 賽制(預賽/直接決賽), 組別, 跑道, 班級, 姓名</b>
@@ -96,7 +122,8 @@ export default function RosterPage() {
             </Btn>
           )}
         </div>
-      </section>
+      </div>
+      </details>
 
       {/* 項目列表 */}
       <div className="flex items-center justify-between">
@@ -121,6 +148,9 @@ export default function RosterPage() {
             <div className="space-y-3 border-t border-slate-200 p-3">
               <div className="flex flex-wrap gap-2">
                 <Btn size="sm" onClick={() => setFormFor(ev)}>項目設定</Btn>
+                <Btn size="sm" tone="primary" onClick={() => setAssignFor(ev.id)}>
+                  <Wand2 size={14} /> 從名冊排道
+                </Btn>
                 {ev.race_format === 'prelim_to_final' && (
                   <Btn size="sm" tone="orange" onClick={() => setFinalFor(ev.id)}>產生決賽名單與跑道</Btn>
                 )}
@@ -179,47 +209,66 @@ export default function RosterPage() {
 
       {formFor && <EventForm ev={formFor === 'new' ? null : formFor} onClose={() => setFormFor(null)} />}
       {finalFor && <FinalDialog eventId={finalFor} onClose={() => setFinalFor(null)} />}
+      {assignFor && <AutoAssignDialog eventId={assignFor} onClose={() => setAssignFor(null)} />}
     </div>
   );
 }
 
 function LaneRowEditor({ lane, isFirst, isLast }: { lane: LaneRow; isFirst: boolean; isLast: boolean }) {
-  const inp = 'min-h-[44px] min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2 text-base';
+  const [picking, setPicking] = useState(false);
+  const inp = 'min-h-[44px] min-w-0 rounded-lg border border-slate-300 bg-white px-2 text-base';
   return (
     <li className="flex items-center gap-1">
-      <span className="w-12 shrink-0 text-center text-lg font-black">{lane.lane_no} 道</span>
+      <span className="w-9 shrink-0 text-center text-base font-black text-blue-900">{lane.lane_no}</span>
       <input
         key={'c' + lane.updated_at}
-        className={`${inp} max-w-[5.5rem]`}
+        className={`${inp} w-16 shrink-0`}
         placeholder="班級"
         defaultValue={lane.class_name}
         onBlur={(e) => e.target.value !== lane.class_name && editLane(lane.id, { class_name: e.target.value.trim() })}
       />
       <input
         key={'n' + lane.updated_at}
-        className={inp}
-        placeholder="姓名"
+        className={`${inp} flex-1`}
+        placeholder="姓名（可從名冊挑選）"
         defaultValue={lane.student_name}
         onBlur={(e) => e.target.value !== lane.student_name && editLane(lane.id, { student_name: e.target.value.trim() })}
       />
       <button
         type="button"
-        disabled={isFirst}
-        onClick={() => movePerson(lane.heat_id, lane.lane_no, -1)}
-        className="h-11 w-11 shrink-0 rounded-lg border border-slate-300 bg-white text-slate-700 disabled:opacity-30"
-        aria-label="與上一道對調"
+        onClick={() => setPicking(true)}
+        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-blue-200 bg-blue-50 text-blue-700 active:bg-blue-100"
+        aria-label={`從名冊挑選第 ${lane.lane_no} 道`}
       >
-        <ArrowUp size={18} className="mx-auto" />
+        <UserSearch size={20} />
       </button>
-      <button
-        type="button"
-        disabled={isLast}
-        onClick={() => movePerson(lane.heat_id, lane.lane_no, 1)}
-        className="h-11 w-11 shrink-0 rounded-lg border border-slate-300 bg-white text-slate-700 disabled:opacity-30"
-        aria-label="與下一道對調"
-      >
-        <ArrowDown size={18} className="mx-auto" />
-      </button>
+      <div className="flex shrink-0 flex-col gap-0.5">
+        <button
+          type="button"
+          disabled={isFirst}
+          onClick={() => movePerson(lane.heat_id, lane.lane_no, -1)}
+          className="flex h-[22px] w-9 items-center justify-center rounded-md border border-slate-300 bg-white text-slate-700 disabled:opacity-30"
+          aria-label="與上一道對調"
+        >
+          <ArrowUp size={14} />
+        </button>
+        <button
+          type="button"
+          disabled={isLast}
+          onClick={() => movePerson(lane.heat_id, lane.lane_no, 1)}
+          className="flex h-[22px] w-9 items-center justify-center rounded-md border border-slate-300 bg-white text-slate-700 disabled:opacity-30"
+          aria-label="與下一道對調"
+        >
+          <ArrowDown size={14} />
+        </button>
+      </div>
+      {picking && (
+        <StudentPicker
+          lane={lane}
+          onClose={() => setPicking(false)}
+          onPick={(cls, name) => editLane(lane.id, { class_name: cls, student_name: name })}
+        />
+      )}
     </li>
   );
 }

@@ -10,7 +10,7 @@ cp .env.example .env     # 填入 VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY（�
 npm run dev
 ```
 
-1. Supabase 後台 → SQL Editor → 貼上 `supabase/schema.sql` → Run（只會建立 `sports_timer_` 開頭的物件，可重複執行，不影響共用資料庫中的其他專案）
+1. （已部署過舊版：直接把新版 `supabase/schema.sql` 整份重跑一次即可，只會新增 `sports_timer_students`）Supabase 後台 → SQL Editor → 貼上 `supabase/schema.sql` → Run（只會建立 `sports_timer_` 開頭的物件，可重複執行，不影響共用資料庫中的其他專案）
 2. 打開網站 → 「名單」頁 → 「載入範例資料」→ 即可測試計時、預賽轉決賽、排名
 3. 司儀平板開 `https://你的網址/#/mc`（唯讀、即時更新）；裁判平板開 `https://你的網址/`
 
@@ -30,10 +30,19 @@ src/components/              LaneCard、FinalDialog（產生決賽）、LaneEdit
 src/pages/                   TimingPage、RosterPage、RankingPage、DataPage、MCBoard（司儀台）
 ```
 
+## 免打字排道（v3）
+- **匯入橫向跑道表**：「名單 › 賽程與跑道」可上傳學校的 `.xlsx`（掃描所有工作表）或貼上 Excel／Google 試算表內容。自動忽略總標題，辨識項目標題（年級、男／女／混合、含「預賽」＝預賽＋決賽、否則直接決賽）、各組跑道表頭與「姓名」列（秒數／名次列忽略）。空跑道不建立選手，跑道編號與表頭一致。匯入前有預覽，可逐項勾選；已存在的項目預設略過。
+- **全校學生名冊**：「名單 › 全校學生名冊」貼上或上傳 `年級, 班級, 性別, 姓名`（或 `年級, 性別, 姓名`，班級非必填）。可依年級／性別檢視、搜尋、增刪改。匯入跑道表時會用姓名比對名冊自動補班級；沒有名冊則帶入項目年級。
+- **跑道下拉選單**：名單頁每一道、計時頁的編輯視窗都有「從名冊挑選」：預設只列出符合項目年級＋性別的學生（可切「顯示全部」）；同項目同階段已排入的學生反灰並標示「已排入第一組第 2 道」；仍可手動輸入名冊外的名字。
+- **從名冊一鍵分組**：每個項目的「從名冊排道」，設定每組上限人數後平均拆組（10 人、上限 4 → 4／3／3）。
+- 計時頁只顯示到最後一位有人的跑道（5 道只排 4 人就只有 4 張卡）。
+
 ## 資料結構
+- `sports_timer_students`：grade(1～9)、class_name(選填)、gender(male/female)、name
 - `sports_timer_events`：name、gender_type(male/female/mixed)、race_format(prelim_to_final/direct_final)、qualify_count(預設 5)、lane_count、award_count
 - `sports_timer_heats`：event_id、name、stage(prelim/final)、sort_order
 - `sports_timer_lanes`：id=`<heat_id>:<lane_no>`、class_name、student_name、time_ms、status(normal/DNS/DNF)、note
+- 名冊資料表若尚未在雲端建立，名冊只存本機，賽程與計時同步不受影響（名單頁會提示）。
 - 名次一律由成績即時計算（同秒並列：1,2,2,4），不存進資料庫，所以「對調姓名」只換人、不動秒數。
 
 ## 同步規則

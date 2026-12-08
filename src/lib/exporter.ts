@@ -60,6 +60,7 @@ export function buildBackup(db: DB): string {
     events: Object.values(db.events),
     heats: Object.values(db.heats),
     lanes: Object.values(db.lanes),
+    students: Object.values(db.students),
   };
   return JSON.stringify(b, null, 2);
 }

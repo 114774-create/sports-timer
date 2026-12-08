@@ -19,8 +19,8 @@ export default function DataPage() {
     if (!f) return;
     try {
       const b = parseBackup(await f.text());
-      if (!window.confirm(`匯入將取代目前全部資料（備份內有 ${b.events.length} 個項目）。確定？`)) return;
-      replaceAll(b);
+      if (!window.confirm(`匯入將取代目前全部賽程與成績（備份內有 ${b.events.length} 個項目${b.students ? `、${b.students.length} 位學生` : '；此備份不含學生名冊，現有名冊會保留'}）。確定？`)) return;
+      replaceAll({ events: b.events, heats: b.heats, lanes: b.lanes, students: b.students });
       toast('備份已匯入');
     } catch (e) {
       toast(e instanceof Error ? e.message : '匯入失敗');
@@ -123,9 +123,9 @@ export default function DataPage() {
         <h2 className="text-lg font-black text-rose-600">危險區</h2>
         <Btn
           tone="danger"
-          onClick={() => window.confirm('清除全部賽程與成績？（已連線時雲端資料也會被刪除）') && (clearAll(), toast('已清除全部資料'))}
+          onClick={() => window.confirm('清除全部賽程與成績？（學生名冊會保留；已連線時雲端的賽程資料也會被刪除）') && (clearAll(), toast('已清除全部資料'))}
         >
-          <Trash2 size={18} /> 清除全部資料
+          <Trash2 size={18} /> 清除賽程與成績（保留學生名冊）
         </Btn>
       </section>
     </div>
