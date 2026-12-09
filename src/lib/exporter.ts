@@ -1,7 +1,8 @@
-import type { BackupFile, DB } from './types';
+import type { BackupFile, DB, StudentRow } from './types';
 import {
   FORMAT_LABEL,
   GENDER_LABEL,
+  STATUS_CSV,
   eventResults,
   fmtTimeShort,
   fullEventName,
@@ -19,7 +20,7 @@ export function buildCsv(db: DB): string {
   const idx = getIndex(db);
   const header = [
     '項目', '性別組別', '賽制', '階段', '組別', '跑道', '班級', '姓名',
-    '狀態', '成績(秒)', '組內名次', '預賽總排名', '決賽／總排名',
+    '狀態', '成績(秒)', '組內名次', '預賽總排名', '決賽／總排名', '備註',
   ];
   const rows: (string | number)[][] = [header];
   for (const ev of idx.events) {
@@ -40,11 +41,12 @@ export function buildCsv(db: DB): string {
           l.lane_no,
           l.class_name,
           l.student_name,
-          l.status === 'normal' ? (l.time_ms == null ? '未計時' : '完賽') : l.status,
+          l.status === 'normal' ? (l.time_ms == null ? '未計時' : '完賽') : STATUS_CSV[l.status],
           fmtTimeShort(l.time_ms),
           inHeat.get(l.id) ?? '',
           heat.stage === 'prelim' ? prelimRank.get(l.id) ?? '' : '',
           heat.stage === 'final' ? finRank.get(l.id) ?? '' : '',
+          l.note ?? '',
         ]);
       }
     }
@@ -90,3 +92,21 @@ export const stamp = () => {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
 };
+
+/* ---------------- 學生名冊備份（升級前保險／跨學年留存） ---------------- */
+export function buildStudentsBackup(db: DB): string {
+  return JSON.stringify(
+    { app: 'sports-day-timer-students', version: 1, exported_at: new Date().toISOString(), students: Object.values(db.students) },
+    null,
+    1,
+  );
+}
+
+export function parseStudentsBackup(text: string): StudentRow[] {
+  const b = JSON.parse(text);
+  const list = Array.isArray(b) ? b : b?.students;
+  if (!Array.isArray(list) || list.some((r) => !r || typeof r.id !== 'string' || typeof r.name !== 'string')) {
+    throw new Error('這不是學生名冊備份檔');
+  }
+  return list as StudentRow[];
+}

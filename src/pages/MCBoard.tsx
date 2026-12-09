@@ -9,6 +9,7 @@ import {
   fmtTimeShort,
   fullEventName,
   gradeOf,
+  STATUS_SHORT,
   getIndex,
   type Index,
 } from '../lib/logic';
@@ -151,13 +152,13 @@ function EventPanel({ ev, idx, isLatest }: { ev: EventRow; idx: Index; isLatest:
                 .map((l) => (
                   <li
                     key={l.id}
-                    className={`flex items-center gap-2 rounded-lg border-2 px-2 py-1 ${l.status === 'DNS' ? 'border-slate-200 bg-slate-100 line-through' : 'border-slate-200'}`}
+                    className={`flex items-center gap-2 rounded-lg border-2 px-2 py-1 ${l.status !== 'normal' ? 'border-slate-200 bg-slate-100 text-slate-400 line-through' : 'border-slate-200'}`}
                   >
                     <span className="w-14 shrink-0 text-xl font-black">第 {l.lane_no} 道</span>
                     <span className="text-lg font-bold">
                       {l.class_name} {l.student_name}
                     </span>
-                    {l.status !== 'normal' && <span className="ml-auto rounded-full bg-slate-600 px-2 text-xs font-black text-white">{l.status}</span>}
+                    {l.status !== 'normal' && <span className="ml-auto rounded-full bg-slate-600 px-2 text-xs font-black text-white">{STATUS_SHORT[l.status]}</span>}
                     {l.status === 'normal' && l.time_ms != null && (
                       <span className="ml-auto font-mono font-black">{fmtTimeShort(l.time_ms)}</span>
                     )}

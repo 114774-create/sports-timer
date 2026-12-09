@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { FileSpreadsheet, TriangleAlert, Upload } from 'lucide-react';
 import { looksLikeGrid, parseGridSheets, planGrid, readWorkbook, textToCells, type SheetData } from '../lib/gridImport';
 import { getIndex } from '../lib/logic';
-import { studentList } from '../lib/students';
+import { activeStudents } from '../lib/students';
 import { importGrid, useDB } from '../store/store';
 import { Btn, FormatBadge, GenderBadge } from './ui';
 import { toast } from './toastStore';
@@ -18,7 +18,7 @@ const PLACEHOLDER = `把 Excel / Google 試算表的橫向跑道表整張選取�
 export function GridImportPanel() {
   const db = useDB();
   const idx = getIndex(db);
-  const students = studentList(db);
+  const students = activeStudents(db);
   const fileRef = useRef<HTMLInputElement>(null);
   const [text, setText] = useState('');
   const [file, setFile] = useState<{ name: string; sheets: SheetData[] } | null>(null);

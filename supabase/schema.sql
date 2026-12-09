@@ -2,7 +2,8 @@
 -- 校園運動會計時系統 — Supabase 建表腳本（共用資料庫・命名空間隔離版）
 -- 使用方式：Supabase 後台 → SQL Editor → New query → 貼上整份 → Run
 --
--- 【升級說明】舊版已部署過：直接把整份重新執行一次即可，只會新增 sports_timer_students（含索引、Realtime、RLS），
+-- 【升級說明】v4 新增 sports_timer_students.is_archived（已畢業封存）；整份重跑即可，或只執行下方 ALTER TABLE ... ADD COLUMN IF NOT EXISTS。
+-- 舊版已部署過：直接把整份重新執行一次即可，只會新增 sports_timer_students（含索引、Realtime、RLS），
 --   既有三張表與資料不受影響。
 --
 -- 隔離原則：
@@ -71,10 +72,15 @@ create table if not exists public.sports_timer_students (
   class_name  text    not null default '',
   gender      text    not null,
   name        text    not null,
+  is_archived boolean not null default false,
   updated_at  bigint  not null default (extract(epoch from now()) * 1000)::bigint,
   constraint sports_timer_students_grade_chk  check (grade between 1 and 9),
   constraint sports_timer_students_gender_chk check (gender in ('male','female'))
 );
+
+-- 【升級安全語法】v3 已建立過名冊表的人：補上「已畢業封存」欄位（既有資料自動為 false，不影響原有欄位與資料）
+alter table public.sports_timer_students
+  add column if not exists is_archived boolean not null default false;
 
 create index if not exists sports_timer_students_grade_idx on public.sports_timer_students(grade);
 create index if not exists sports_timer_students_name_idx  on public.sports_timer_students(name);

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ChevronDown, ClipboardList, Database, Timer, Trophy, type LucideIcon } from 'lucide-react';
 import { useHeaderInfo } from './components/headerStore';
+import { SubstituteDialog } from './components/SubstituteDialog';
 import { useSync } from './hooks/useSync';
 import { SyncBadge } from './components/SyncBadge';
 import { Btn, Toaster } from './components/ui';
@@ -126,6 +127,7 @@ export default function App() {
           </div>
         </nav>
       )}
+      <SubstituteDialog />
       <Toaster />
     </div>
   );

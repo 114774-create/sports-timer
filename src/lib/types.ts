@@ -43,6 +43,8 @@ export interface StudentRow {
   class_name: string; // 班級，非必填（小校可留空）
   gender: 'male' | 'female';
   name: string;
+  /** 已畢業（封存）：不再出現在排道選單與分組，但資料保留 */
+  is_archived?: boolean;
   updated_at: number;
 }
 

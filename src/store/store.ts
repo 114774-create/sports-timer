@@ -261,6 +261,7 @@ const sanitizeStudent = (r: StudentRow): StudentRow => ({
   class_name: r.class_name ?? '',
   gender: r.gender === 'female' ? 'female' : 'male',
   name: r.name ?? '',
+  is_archived: !!r.is_archived,
 });
 const sanitizeHeat = (h: HeatRow): HeatRow => ({ ...h, stage: h.stage ?? 'final', sort_order: h.sort_order ?? 0 });
 const sanitizeLane = (l: LaneRow): LaneRow => ({
@@ -398,19 +399,29 @@ export function setLaneStatus(id: string, status: LaneStatus) {
   editLane(id, status === 'normal' ? { status } : { status, time_ms: null });
 }
 
-/** 只交換兩跑道的「班級／姓名／備註」，秒數、名次、狀態留在原跑道 */
+/**
+ * 只交換兩跑道的「班級／姓名／備註」，秒數與名次留在原跑道。
+ * 兩道都還沒有秒數時，棄賽／退賽標記（DNS/DNF）屬於「人」，會跟著人一起換，
+ * 避免請假的人換走後，原跑道卻還鎖著。
+ */
 export function swapPeople(aId: string, bId: string) {
   const a = state.lanes[aId];
   const b = state.lanes[bId];
   if (!a || !b || a.id === b.id) return;
+  const moveStatus = a.time_ms == null && b.time_ms == null;
   commit({
     put: {
       lanes: [
-        { ...a, class_name: b.class_name, student_name: b.student_name, note: b.note },
-        { ...b, class_name: a.class_name, student_name: a.student_name, note: a.note },
+        { ...a, class_name: b.class_name, student_name: b.student_name, note: b.note, ...(moveStatus ? { status: b.status } : {}) },
+        { ...b, class_name: a.class_name, student_name: a.student_name, note: a.note, ...(moveStatus ? { status: a.status } : {}) },
       ],
     },
   });
+}
+
+/** 決賽遞補：以預賽下一順位取代棄賽者，狀態恢復正常；原棄賽者記在備註留存 */
+export function substituteLane(laneId: string, cls: string, name: string, note: string) {
+  editLane(laneId, { class_name: cls, student_name: name, status: 'normal', time_ms: null, note });
 }
 
 /** 清除一組所有秒數（保留名單與 DNS/DNF 標記） */
@@ -535,7 +546,7 @@ export function importRows(rows: ImportRow[], mode: 'append' | 'replace') {
 /* ================================================================== */
 export function addStudent(p: ParsedStudent): string {
   const id = uid();
-  commit({ put: { students: [{ id, grade: p.grade, class_name: p.class_name.trim(), gender: p.gender, name: p.name.trim(), updated_at: now() }] } });
+  commit({ put: { students: [{ id, grade: p.grade, class_name: p.class_name.trim(), gender: p.gender, name: p.name.trim(), is_archived: false, updated_at: now() }] } });
   return id;
 }
 
@@ -552,8 +563,13 @@ const stuKey = (g: number, c: string, n: string) => `${g}|${c}|${n}`;
 
 /** 匯入名冊：append＝同年級／班級／姓名視為同一人（更新性別），其餘新增；replace＝先清空 */
 export function importStudents(list: ParsedStudent[], mode: 'append' | 'replace'): { added: number; updated: number } {
-  if (mode === 'replace') deleteStudents(Object.keys(state.students));
-  const byKey = new Map(Object.values(state.students).map((s) => [stuKey(s.grade, s.class_name, s.name), s]));
+  // 覆蓋模式只清除「在學」名單，已畢業封存的紀錄保留
+  if (mode === 'replace') deleteStudents(Object.values(state.students).filter((s) => !s.is_archived).map((s) => s.id));
+  const byKey = new Map(
+    Object.values(state.students)
+      .filter((s) => !s.is_archived)
+      .map((s) => [stuKey(s.grade, s.class_name, s.name), s]),
+  );
   if (mode === 'replace') byKey.clear();
   const put: StudentRow[] = [];
   let added = 0;
@@ -570,7 +586,7 @@ export function importStudents(list: ParsedStudent[], mode: 'append' | 'replace'
       }
       continue;
     }
-    const row: StudentRow = { id: uid(), grade: p.grade, class_name: p.class_name, gender: p.gender, name: p.name, updated_at: now() };
+    const row: StudentRow = { id: uid(), grade: p.grade, class_name: p.class_name, gender: p.gender, name: p.name, is_archived: false, updated_at: now() };
     byKey.set(k, row);
     put.push(row);
     added++;
@@ -668,4 +684,86 @@ export function assignHeatsFromGroups(
     put: { events: [evNext], heats, lanes },
   });
   return heats[0]?.id ?? null;
+}
+
+/* ================================================================== */
+/* 跨學年                                                              */
+/* ================================================================== */
+export type ClassMode = 'keep' | 'shift' | 'clear';
+
+const isCode3 = (c: string) => /^\d{3,}$/.test(c.trim());
+
+/** 升級預覽統計（不寫入） */
+export function promotePreview(mode: ClassMode) {
+  const act = Object.values(state.students).filter((s) => !s.is_archived);
+  const graduating = act.filter((s) => s.grade === 6);
+  const moving = act.filter((s) => s.grade >= 1 && s.grade <= 5);
+  const codes = moving.filter((s) => isCode3(s.class_name)).length;
+  return { graduating: graduating.length, moving: moving.length, codes, mode };
+}
+
+const SNAP_KEY = `${LS_PREFIX}students_snapshot`;
+export interface StudentSnapshot {
+  at: number;
+  label: string;
+  students: StudentRow[];
+}
+export function loadSnapshot(): StudentSnapshot | null {
+  try {
+    return JSON.parse(localStorage.getItem(SNAP_KEY) ?? 'null');
+  } catch {
+    return null;
+  }
+}
+function saveSnapshot(label: string) {
+  try {
+    const snap: StudentSnapshot = { at: Date.now(), label, students: Object.values(state.students) };
+    localStorage.setItem(SNAP_KEY, JSON.stringify(snap));
+  } catch {
+    /* 容量不足時略過；使用者仍可用下載的 JSON 備份 */
+  }
+}
+
+/** 名冊整份換成指定內容（升級復原、名冊備份匯入） */
+export function replaceStudents(list: StudentRow[]) {
+  const keep = new Set(list.map((s) => s.id));
+  commit({
+    del: { students: Object.keys(state.students).filter((id) => !keep.has(id)) },
+    put: { students: list.map((s) => sanitizeStudent({ ...s, updated_at: now() })) },
+  });
+}
+
+/** 一鍵全校升級：6 年級封存為畢業、1～5 年級 +1；先自動存一份快照供復原 */
+export function promoteStudents(classMode: ClassMode): { graduated: number; promoted: number } {
+  saveSnapshot('升級前');
+  const put: StudentRow[] = [];
+  let graduated = 0;
+  let promoted = 0;
+  for (const s of Object.values(state.students)) {
+    if (s.is_archived) continue;
+    if (s.grade === 6) {
+      put.push({ ...s, is_archived: true, updated_at: now() });
+      graduated++;
+    } else if (s.grade >= 1 && s.grade <= 5) {
+      let cls = s.class_name;
+      if (classMode === 'clear') cls = '';
+      else if (classMode === 'shift' && isCode3(cls)) cls = String(parseInt(cls, 10) + 100);
+      put.push({ ...s, grade: s.grade + 1, class_name: cls, updated_at: now() });
+      promoted++;
+    }
+  }
+  if (put.length) commit({ put: { students: put } });
+  return { graduated, promoted };
+}
+
+export function restoreSnapshot(): boolean {
+  const snap = loadSnapshot();
+  if (!snap) return false;
+  replaceStudents(snap.students);
+  try {
+    localStorage.removeItem(SNAP_KEY);
+  } catch {
+    /* ignore */
+  }
+  return true;
 }

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Copy, Download, Flag } from 'lucide-react';
 import type { GenderType } from '../lib/types';
-import { awardRows, awardText, eventResults, fmtTimeShort, fullEventName, getIndex, type Ranked } from '../lib/logic';
+import { awardRows, awardText, eventResults, fmtTimeShort, fullEventName, getIndex, hasPerson, STATUS_CSV, type Ranked } from '../lib/logic';
 import { buildCsv, download, stamp } from '../lib/exporter';
 import { copyText } from '../lib/clipboard';
 import { updateEvent, useDB } from '../store/store';
@@ -30,7 +30,7 @@ export function RankTable({ rows, award, qualify }: { rows: Ranked[]; award: num
             return (
               <tr key={r.lane.id} className={`border-t border-slate-200 ${bg}`}>
                 <td className="px-2 py-2">
-                  {r.rank != null ? <Medal rank={r.rank} /> : <span className="font-bold text-slate-500">{r.lane.status !== 'normal' ? r.lane.status : '未計時'}</span>}
+                  {r.rank != null ? <Medal rank={r.rank} /> : <span className="font-bold text-slate-500">{r.lane.status !== 'normal' ? STATUS_CSV[r.lane.status] : '未計時'}</span>}
                 </td>
                 <td className="px-2 py-2 text-lg">{r.lane.class_name}</td>
                 <td className="px-2 py-2 text-lg font-black">{r.lane.student_name}</td>
@@ -66,6 +66,9 @@ export default function RankingPage() {
   const awards = awardRows(ev, res);
   const isPrelimFmt = ev.race_format === 'prelim_to_final';
   const hasFinal = res.finalHeats.length > 0;
+  const allLanes = (idx.heatsByEvent[ev.id] ?? []).flatMap((heat) => (idx.lanesByHeat[heat.id] ?? []).map((lane) => ({ heat, lane })));
+  const absentees = allLanes.filter(({ lane }) => hasPerson(lane) && lane.status !== 'normal');
+  const substituted = allLanes.filter(({ heat, lane }) => heat.stage === 'final' && lane.note.includes('遞補'));
 
   return (
     <div className="mx-auto max-w-4xl space-y-3 p-3 pb-6">
@@ -133,6 +136,40 @@ export default function RankingPage() {
               <Btn onClick={() => setFinalOpen(true)}>重新產生決賽</Btn>
             </div>
           )}
+        </section>
+      )}
+
+      {/* 棄賽／未完賽紀錄：不計名次、不參與晉級，留存備查 */}
+      {absentees.length > 0 && (
+        <section>
+          <h2 className="mb-1 text-lg font-black">棄賽／未完賽紀錄（不計名次）</h2>
+          <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            {absentees.map(({ heat, lane }) => (
+              <li key={lane.id} className="flex items-center gap-2 px-3 py-2">
+                <span className="min-w-0 flex-1 text-sm">
+                  <span className="font-black">{[lane.class_name, lane.student_name].filter(Boolean).join(' ') || '（未填）'}</span>
+                  <span className="ml-2 text-slate-500">
+                    {heat.stage === 'prelim' ? '預賽' : '決賽'}・{heat.name}・第 {lane.lane_no} 道
+                  </span>
+                </span>
+                <span className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-black ${lane.status === 'DNS' ? 'bg-slate-600 text-white' : 'bg-amber-600 text-white'}`}>
+                  {STATUS_CSV[lane.status]}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {substituted.length > 0 && (
+        <section>
+          <h2 className="mb-1 text-lg font-black">決賽遞補紀錄</h2>
+          <ul className="space-y-1 rounded-2xl border border-slate-200 bg-white p-3 text-sm shadow-sm">
+            {substituted.map(({ heat, lane }) => (
+              <li key={lane.id}>
+                {heat.name}第 {lane.lane_no} 道：{lane.student_name}　<span className="text-slate-500">{lane.note}</span>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 

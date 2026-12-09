@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { ArrowDown, ArrowUp, Plus, UserSearch, Wand2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Plus, RotateCcw, UserSearch, UserX, Wand2 } from 'lucide-react';
+import { markLane } from '../components/substituteStore';
 import type { EventRow, GenderType, LaneRow, RaceFormat } from '../lib/types';
-import { fullEventName, getIndex } from '../lib/logic';
+import { fullEventName, getIndex, hasPerson, STATUS_SHORT } from '../lib/logic';
 import { parseImport } from '../lib/importer';
 import { sampleText } from '../lib/sample';
 import {
@@ -32,7 +33,7 @@ const PLACEHOLDER = `項目名稱\t性別\t賽制\t組別\t跑道\t班級\t姓�
 export default function RosterPage() {
   const db = useDB();
   const [tab, setTab] = useState<'schedule' | 'students'>('schedule');
-  const n = Object.keys(db.students).length;
+  const n = Object.values(db.students).filter((s) => !s.is_archived).length;
   const seg = (on: boolean) =>
     `h-10 flex-1 rounded-full text-sm font-black ${on ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`;
   return (
@@ -217,50 +218,60 @@ function ScheduleTab() {
 function LaneRowEditor({ lane, isFirst, isLast }: { lane: LaneRow; isFirst: boolean; isLast: boolean }) {
   const [picking, setPicking] = useState(false);
   const inp = 'min-h-[44px] min-w-0 rounded-lg border border-slate-300 bg-white px-2 text-base';
+  const out = lane.status !== 'normal';
+  const person = hasPerson(lane);
+  const smallBtn = 'flex h-10 items-center justify-center gap-1 rounded-lg border px-2 text-sm font-bold active:brightness-95 disabled:opacity-30';
   return (
-    <li className="flex items-center gap-1">
-      <span className="w-9 shrink-0 text-center text-base font-black text-blue-900">{lane.lane_no}</span>
-      <input
-        key={'c' + lane.updated_at}
-        className={`${inp} w-16 shrink-0`}
-        placeholder="班級"
-        defaultValue={lane.class_name}
-        onBlur={(e) => e.target.value !== lane.class_name && editLane(lane.id, { class_name: e.target.value.trim() })}
-      />
-      <input
-        key={'n' + lane.updated_at}
-        className={`${inp} flex-1`}
-        placeholder="姓名（可從名冊挑選）"
-        defaultValue={lane.student_name}
-        onBlur={(e) => e.target.value !== lane.student_name && editLane(lane.id, { student_name: e.target.value.trim() })}
-      />
-      <button
-        type="button"
-        onClick={() => setPicking(true)}
-        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-blue-200 bg-blue-50 text-blue-700 active:bg-blue-100"
-        aria-label={`從名冊挑選第 ${lane.lane_no} 道`}
-      >
-        <UserSearch size={20} />
-      </button>
-      <div className="flex shrink-0 flex-col gap-0.5">
+    <li className={`rounded-xl p-1.5 ${out ? 'bg-slate-100' : ''}`}>
+      <div className="flex items-center gap-1">
+        <span className="w-9 shrink-0 text-center text-base font-black text-blue-900">{lane.lane_no}</span>
+        <input
+          key={'c' + lane.updated_at}
+          className={`${inp} w-16 shrink-0 ${out ? 'text-slate-400 line-through' : ''}`}
+          placeholder="班級"
+          defaultValue={lane.class_name}
+          onBlur={(e) => e.target.value !== lane.class_name && editLane(lane.id, { class_name: e.target.value.trim() })}
+        />
+        <input
+          key={'n' + lane.updated_at}
+          className={`${inp} flex-1 ${out ? 'text-slate-400 line-through' : ''}`}
+          placeholder="姓名（可從名冊挑選）"
+          defaultValue={lane.student_name}
+          onBlur={(e) => e.target.value !== lane.student_name && editLane(lane.id, { student_name: e.target.value.trim() })}
+        />
+      </div>
+      <div className="mt-1 flex items-center gap-1 pl-10">
         <button
           type="button"
-          disabled={isFirst}
-          onClick={() => movePerson(lane.heat_id, lane.lane_no, -1)}
-          className="flex h-[22px] w-9 items-center justify-center rounded-md border border-slate-300 bg-white text-slate-700 disabled:opacity-30"
-          aria-label="與上一道對調"
+          onClick={() => setPicking(true)}
+          className={`${smallBtn} border-blue-200 bg-blue-50 text-blue-700`}
+          aria-label={`從名冊挑選第 ${lane.lane_no} 道`}
         >
-          <ArrowUp size={14} />
+          <UserSearch size={18} /> 名冊
         </button>
-        <button
-          type="button"
-          disabled={isLast}
-          onClick={() => movePerson(lane.heat_id, lane.lane_no, 1)}
-          className="flex h-[22px] w-9 items-center justify-center rounded-md border border-slate-300 bg-white text-slate-700 disabled:opacity-30"
-          aria-label="與下一道對調"
-        >
-          <ArrowDown size={14} />
+        <button type="button" disabled={isFirst} onClick={() => movePerson(lane.heat_id, lane.lane_no, -1)} className={`${smallBtn} w-10 border-slate-300 bg-white text-slate-700`} aria-label="與上一道對調">
+          <ArrowUp size={16} />
         </button>
+        <button type="button" disabled={isLast} onClick={() => movePerson(lane.heat_id, lane.lane_no, 1)} className={`${smallBtn} w-10 border-slate-300 bg-white text-slate-700`} aria-label="與下一道對調">
+          <ArrowDown size={16} />
+        </button>
+        <span className="flex-1" />
+        {out && <span className="whitespace-nowrap rounded-full bg-slate-600 px-2 py-0.5 text-xs font-black text-white">{STATUS_SHORT[lane.status]}</span>}
+        {out ? (
+          <button type="button" onClick={() => markLane(lane.id, 'normal')} className={`${smallBtn} border-emerald-600 bg-emerald-600 text-white`}>
+            <RotateCcw size={16} /> 恢復出賽
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={!person}
+            onClick={() => markLane(lane.id, 'DNS')}
+            className={`${smallBtn} border-slate-300 bg-white text-slate-700`}
+            aria-label={`第 ${lane.lane_no} 道標記缺席／棄賽`}
+          >
+            <UserX size={16} /> 棄賽
+          </button>
+        )}
       </div>
       {picking && (
         <StudentPicker

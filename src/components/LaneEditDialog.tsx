@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { LaneRow, LaneStatus } from '../lib/types';
 import { fmtTimeShort, parseTime } from '../lib/logic';
 import { editLane } from '../store/store';
+import { askSubstitute } from './substituteStore';
 import { UserSearch } from 'lucide-react';
 import { Btn, Modal } from './ui';
 import { StudentPicker } from './StudentPicker';
@@ -27,6 +28,7 @@ export function LaneEditDialog({ lane, onClose }: { lane: LaneRow; onClose: () =
       status,
       time_ms: status === 'normal' ? t : null,
     });
+    if (status === 'DNS' && lane.status !== 'DNS') askSubstitute(lane.id); // 決賽組棄賽 → 詢問遞補
     onClose();
   };
 
@@ -46,20 +48,20 @@ export function LaneEditDialog({ lane, onClose }: { lane: LaneRow; onClose: () =
           <input className={field} value={name} onChange={(e) => setName(e.target.value)} />
         </label>
         <div>
-          <span className="text-sm font-bold">出賽狀態（DNS / DNF 不計名次）</span>
+          <span className="text-sm font-bold">出賽狀態（棄賽、退賽不計名次）</span>
           <div className="mt-1 grid grid-cols-3 gap-2">
             {(
               [
-                ['normal', '正常'],
-                ['DNS', 'DNS 缺席'],
-                ['DNF', 'DNF 未完賽'],
+                ['normal', '正常出賽'],
+                ['DNS', '缺席／棄賽（DNS）'],
+                ['DNF', '中途退賽（DNF）'],
               ] as [LaneStatus, string][]
             ).map(([v, label]) => (
               <button
                 key={v}
                 type="button"
                 onClick={() => setStatus(v)}
-                className={`min-h-[52px] rounded-xl border border-slate-300 text-sm font-bold ${
+                className={`min-h-[52px] rounded-xl border border-slate-300 px-1 text-xs font-bold leading-tight ${
                   status === v ? (v === 'normal' ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-800 bg-slate-800 text-white') : 'bg-white text-slate-700'
                 }`}
               >

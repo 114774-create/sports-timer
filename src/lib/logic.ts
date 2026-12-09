@@ -1,4 +1,5 @@
 import type {
+  LaneStatus,
   DB,
   EventRow,
   GenderType,
@@ -82,6 +83,17 @@ export function parseTime(input: string): number | null {
 /* ------------------------------------------------------------------ */
 /* 跑道狀態                                                            */
 /* ------------------------------------------------------------------ */
+/** 白話中文狀態（括號附註英文） */
+export const STATUS_LABEL: Record<LaneStatus, string> = {
+  normal: '正常出賽',
+  DNS: '缺席／棄賽（DNS）',
+  DNF: '中途退賽（DNF）',
+};
+/** 卡片上的大字標籤 */
+export const STATUS_SHORT: Record<LaneStatus, string> = { normal: '', DNS: '棄賽', DNF: '退賽' };
+/** CSV／排名頁備查用 */
+export const STATUS_CSV: Record<LaneStatus, string> = { normal: '', DNS: '棄賽（DNS）', DNF: '未完賽（DNF）' };
+
 /** 該跑道有人、且會出賽（等待計時） */
 export const isActive = (l: LaneRow) =>
   l.status === 'normal' && (l.student_name.trim() !== '' || l.class_name.trim() !== '');
@@ -257,8 +269,43 @@ export function checkInText(ev: EventRow, heat: HeatRow, lanes: LaneRow[], multi
   const parts = lanes
     .filter((l) => hasPerson(l) && l.status !== 'DNS')
     .map((l) => `第 ${l.lane_no} 道 ${[l.class_name, l.student_name].filter(Boolean).join(' ')}`);
+  const absent = lanes.filter((l) => hasPerson(l) && l.status === 'DNS').map((l) => `第 ${l.lane_no} 道`);
   const title = `${fullEventName(ev)}${multi ? '決賽 ' + heat.name : '決賽'}檢錄`;
-  return `${title}：${parts.join('、')}`;
+  return `${title}：${parts.join('、')}${absent.length ? `（${absent.join('、')}缺席／棄賽，請勿呼叫）` : ''}`;
+}
+
+/* ------------------------------------------------------------------ */
+/* 決賽臨時棄賽 → 預賽下一順位遞補                                     */
+/* ------------------------------------------------------------------ */
+export interface Substitute {
+  heat: HeatRow;
+  ev: EventRow;
+  cand: Ranked; // 預賽下一順位（有名次、且不在決賽名單內）
+}
+const personKey = (l: LaneRow) => `${l.class_name.trim()}|${l.student_name.trim()}`;
+
+/**
+ * 決賽組的某道標記為 DNS 後，找出可遞補者：預賽＋決賽制、預賽有成績、
+ * 且尚未排進決賽的最快一位。找不到回傳 null（此時不需詢問）。
+ */
+export function findSubstitute(idx: Index, lane: LaneRow): Substitute | null {
+  const heat = idx.heatsById[lane.heat_id];
+  if (!heat || heat.stage !== 'final') return null;
+  const ev = idx.eventsById[heat.event_id];
+  if (!ev || ev.race_format !== 'prelim_to_final') return null;
+  const res = eventResults(idx, ev);
+  const inFinal = new Set<string>();
+  const replaced = new Set<string>(); // 已被遞補換下的棄賽者（備註：遞補（原：班級 姓名 棄賽））
+  for (const h of res.finalHeats) {
+    for (const l of idx.lanesByHeat[h.id] ?? []) {
+      if (hasPerson(l)) inFinal.add(personKey(l));
+      const m = l.note.match(/原：(.+?) 棄賽/);
+      if (m) replaced.add(m[1].trim());
+    }
+  }
+  const label = (l: LaneRow) => [l.class_name, l.student_name].filter(Boolean).join(' ');
+  const cand = (res.prelim ?? []).find((r) => r.rank != null && !inFinal.has(personKey(r.lane)) && !replaced.has(label(r.lane)));
+  return cand ? { heat, ev, cand } : null;
 }
 
 export function awardText(ev: EventRow, rows: Ranked[]): string {

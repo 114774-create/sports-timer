@@ -92,6 +92,16 @@ export function studentList(db: DB): StudentRow[] {
   return list;
 }
 
+const activeCache = new WeakMap<object, StudentRow[]>();
+/** 在學名單（排除已畢業封存者）：排道選單、分組、匯入補班級都只用這份 */
+export function activeStudents(db: DB): StudentRow[] {
+  const hit = activeCache.get(db.students);
+  if (hit) return hit;
+  const list = studentList(db).filter((s) => !s.is_archived);
+  activeCache.set(db.students, list);
+  return list;
+}
+
 /** 顯示在跑道上的班級文字：有班級用班級，沒有就用年級 */
 export const classLabel = (s: Pick<StudentRow, 'grade' | 'class_name'>): string => s.class_name || gradeLabel(s.grade);
 

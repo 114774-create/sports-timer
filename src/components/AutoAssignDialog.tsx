@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Shuffle } from 'lucide-react';
 import { getIndex } from '../lib/logic';
-import { classLabel, eventFilterLabel, matchesEvent, studentList, usedInEvent } from '../lib/students';
+import { classLabel, eventFilterLabel, matchesEvent, activeStudents, usedInEvent } from '../lib/students';
 import { assignHeatsFromGroups, useDB } from '../store/store';
 import { Btn, Chip, Modal } from './ui';
 import { toast } from './toastStore';
@@ -36,7 +36,7 @@ export function AutoAssignDialog({ eventId, onClose }: { eventId: string; onClos
   const db = useDB();
   const idx = getIndex(db);
   const ev = idx.eventsById[eventId];
-  const all = studentList(db);
+  const all = activeStudents(db);
   const stage = ev?.race_format === 'prelim_to_final' ? 'prelim' : 'final';
 
   const existingHeats = ev ? (idx.heatsByEvent[ev.id] ?? []).filter((h) => h.stage === stage) : [];

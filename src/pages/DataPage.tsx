@@ -4,7 +4,8 @@ import { buildBackup, buildCsv, download, parseBackup, stamp } from '../lib/expo
 import { clearAll, replaceAll, useDB, usePendingCount } from '../store/store';
 import { pullOverwrite, pushOverwrite } from '../store/sync';
 import { supabaseConfigured } from '../lib/supabase';
-import { Btn } from '../components/ui';
+import { Btn, Modal } from '../components/ui';
+import { stopTimer } from '../store/timer';
 import { toast } from '../components/toastStore';
 import { getPin, setPin } from '../lib/pin';
 
@@ -14,6 +15,9 @@ export default function DataPage() {
   const fileRef = useRef<HTMLInputElement>(null);
   const [pin, setPinInput] = useState(getPin());
   const [busy, setBusy] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
+  const [word, setWord] = useState('');
+  const [saved, setSaved] = useState(false);
 
   const onFile = async (f: File | undefined) => {
     if (!f) return;
@@ -120,14 +124,57 @@ export default function DataPage() {
       </section>
 
       <section className={section}>
-        <h2 className="text-lg font-black text-rose-600">危險區</h2>
-        <Btn
-          tone="danger"
-          onClick={() => window.confirm('清除全部賽程與成績？（學生名冊會保留；已連線時雲端的賽程資料也會被刪除）') && (clearAll(), toast('已清除全部資料'))}
-        >
-          <Trash2 size={18} /> 清除賽程與成績（保留學生名冊）
+        <h2 className="text-lg font-black text-rose-600">開新年度運動會</h2>
+        <p className="text-sm text-slate-600">
+          只清空去年的比賽項目、組別、跑道與成績，<b>學生名冊完整保留</b>（升級請到「名單 › 全校學生名冊」）。清除前建議先匯出備份留存。
+        </p>
+        <div className="grid grid-cols-2 gap-2">
+          <Btn onClick={() => { download(`成績_${stamp()}.csv`, buildCsv(db), 'text/csv;charset=utf-8'); setSaved(true); }}>
+            <ArrowDownToLine size={16} /> 匯出 CSV
+          </Btn>
+          <Btn onClick={() => { download(`運動會備份_${stamp()}.json`, buildBackup(db), 'application/json'); setSaved(true); }}>
+            <ArrowDownToLine size={16} /> 匯出 JSON
+          </Btn>
+        </div>
+        <Btn tone="danger" className="w-full" onClick={() => { setWord(''); setResetOpen(true); }}>
+          <Trash2 size={18} /> 清除本年度賽程與成績（保留學生名冊）
         </Btn>
       </section>
+
+      {resetOpen && (
+        <Modal title="清除本年度賽程與成績" onClose={() => setResetOpen(false)}>
+          <div className="space-y-3">
+            <p className="text-sm">
+              將刪除 <b>{Object.keys(db.events).length}</b> 個項目、<b>{Object.keys(db.heats).length}</b> 組、全部跑道與秒數
+              {supabaseConfigured ? '，並同步清除雲端的賽程資料（其他裝置也會一起清空）' : ''}。學生名冊
+              <b>（{Object.values(db.students).filter((x) => !x.is_archived).length} 位在學）</b>不受影響。
+            </p>
+            <p className={`rounded-xl p-2 text-sm font-bold ${saved ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>
+              {saved ? '已匯出備份。' : '尚未匯出備份：建議先回上一頁按「匯出 CSV／JSON」。'}
+            </p>
+            <label className="block">
+              <span className="text-sm font-bold">請輸入「清除」兩個字確認</span>
+              <input className="min-h-[52px] w-full rounded-xl border border-slate-300 px-3 text-lg" value={word} onChange={(e) => setWord(e.target.value)} placeholder="清除" />
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <Btn size="lg" onClick={() => setResetOpen(false)}>取消</Btn>
+              <Btn
+                size="lg"
+                tone="danger"
+                disabled={word.trim() !== '清除'}
+                onClick={() => {
+                  stopTimer();
+                  clearAll();
+                  setResetOpen(false);
+                  toast('已清除本年度賽程與成績，名冊保留');
+                }}
+              >
+                確認清除
+              </Btn>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Eraser, Search, UserPlus } from 'lucide-react';
 import type { LaneRow } from '../lib/types';
 import { getIndex } from '../lib/logic';
-import { classLabel, eventFilterLabel, gradeLabel, matchesEvent, studentList, usedInEvent } from '../lib/students';
+import { classLabel, eventFilterLabel, gradeLabel, matchesEvent, activeStudents, usedInEvent } from '../lib/students';
 import { useDB } from '../store/store';
 import { Btn, Modal } from './ui';
 
@@ -27,7 +27,7 @@ export function StudentPicker({
   const idx = getIndex(db);
   const heat = idx.heatsById[lane.heat_id];
   const ev = heat ? idx.eventsById[heat.event_id] : undefined;
-  const all = studentList(db);
+  const all = activeStudents(db);
   const [q, setQ] = useState('');
   const [showAll, setShowAll] = useState(false);
   const [mCls, setMCls] = useState('');
