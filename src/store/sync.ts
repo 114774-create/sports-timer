@@ -329,3 +329,14 @@ export function useSyncStatus(): SyncStatus {
     () => status,
   );
 }
+
+/** 立即上傳佇列並等到完成（最久約 16 秒）；回傳佇列是否已清空。未設定 Supabase 視為成功。 */
+export async function flushNow(): Promise<boolean> {
+  if (!supabase) return true;
+  for (let i = 0; i < 40; i++) {
+    await flush();
+    if (Object.keys(getState().queue).length === 0) return true;
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  return false;
+}

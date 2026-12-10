@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { LS_PREFIX, type GenderType, type LaneRow } from '../lib/types';
 import { fullEventName, getIndex, hasPerson, heatDone, heatRanks, isActive, qualifyInfo } from '../lib/logic';
 import { clearTime, recordTime, resetHeatTimes, setLaneStatus, swapPeople, useDB } from '../store/store';
-import { startTimer, stopTimer, useRun } from '../store/timer';
+import { startTimer, stopTimer, useRun, useUndoEpoch } from '../store/timer';
 import { useWakeLock } from '../hooks/useWakeLock';
 import { Flag, Lightbulb, Play, RotateCcw, Settings2, Square, Undo2, Check, X } from 'lucide-react';
 import { Chip, Modal, vibrate } from '../components/ui';
@@ -37,6 +37,8 @@ export default function TimingPage() {
   const [swapFirst, setSwapFirst] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [undoStack, setUndoStack] = useState<string[]>([]);
+  const undoEpoch = useUndoEpoch();
+  useEffect(() => setUndoStack([]), [undoEpoch]); // 預演歸零後清空復原紀錄
   const [flashId, setFlashId] = useState<string | null>(null);
   const [armedReset, setArmedReset] = useState(false);
   const [finalOpen, setFinalOpen] = useState(false);

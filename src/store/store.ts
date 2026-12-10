@@ -767,3 +767,45 @@ export function restoreSnapshot(): boolean {
   }
   return true;
 }
+
+/* ================================================================== */
+/* 預演歸零                                                            */
+/* ================================================================== */
+/**
+ * 計算預演歸零的影響範圍（不寫入）。
+ * - 刪除：賽制為「預賽＋決賽」之項目底下、stage=final 的決賽組（直接決賽的組別絕不動）
+ * - 歸零：保留組別中，每一道的秒數／DNS・DNF／備註
+ * - 保留：項目設定、預賽與直接決賽名單、學生名冊
+ */
+export function rehearsalPlan() {
+  const idx = getIndex(state);
+  const finalHeats = Object.values(state.heats).filter((h) => h.stage === 'final' && idx.eventsById[h.event_id]?.race_format === 'prelim_to_final');
+  const finalIds = new Set(finalHeats.map((h) => h.id));
+  const keepHeats = Object.values(state.heats).filter((h) => !finalIds.has(h.id));
+  const keepLanes = keepHeats.flatMap((h) => idx.lanesByHeat[h.id] ?? []);
+  const dirty = keepLanes.filter((l) => l.time_ms != null || l.status !== 'normal' || (l.note ?? '') !== '');
+  return {
+    finalHeats,
+    finalLanes: finalHeats.flatMap((h) => idx.lanesByHeat[h.id] ?? []),
+    keepHeats,
+    keepLanes,
+    dirty,
+    timed: keepLanes.filter((l) => l.time_ms != null).length,
+    marked: keepLanes.filter((l) => l.status !== 'normal').length,
+    events: idx.events.length,
+    students: Object.keys(state.students).length,
+  };
+}
+
+/** 執行預演歸零：一次 commit，所有被動到的列 updated_at 都是最新（同步以較新者為準） */
+export function rehearsalReset() {
+  const p = rehearsalPlan();
+  commit({
+    del: { lanes: p.finalLanes.map((l) => l.id), heats: p.finalHeats.map((h) => h.id) },
+    put: {
+      heats: p.keepHeats,
+      lanes: p.dirty.map((l) => ({ ...l, time_ms: null, status: 'normal' as const, note: '' })),
+    },
+  });
+  return p;
+}

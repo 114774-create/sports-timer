@@ -65,3 +65,21 @@ export function useRun(): Run | null {
     () => null,
   );
 }
+
+/* 預演歸零時通知計時頁清掉「復原紀錄」 */
+let undoEpoch = 0;
+const undoLs = new Set<() => void>();
+export function bumpUndoEpoch() {
+  undoEpoch++;
+  undoLs.forEach((l) => l());
+}
+export function useUndoEpoch(): number {
+  return useSyncExternalStore(
+    (l) => {
+      undoLs.add(l);
+      return () => undoLs.delete(l);
+    },
+    () => undoEpoch,
+    () => 0,
+  );
+}
