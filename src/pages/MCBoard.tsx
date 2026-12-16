@@ -33,7 +33,7 @@ const SCALES = [
 ];
 
 /**
- * 司儀台／頒獎看板（唯讀）：
+ * 起點檢錄／看板（唯讀；原司儀台）：
  * 不含任何計時或編輯控制項；資料由 Supabase Realtime 即時推入（見 store/sync.ts），
  * 計時員一按完，這裡就會自動更新。
  */
@@ -152,15 +152,15 @@ function EventPanel({ ev, idx, isLatest }: { ev: EventRow; idx: Index; isLatest:
                 .map((l) => (
                   <li
                     key={l.id}
-                    className={`flex items-center gap-2 rounded-lg border-2 px-2 py-1 ${l.status !== 'normal' ? 'border-slate-200 bg-slate-100 text-slate-400 line-through' : 'border-slate-200'}`}
+                    className={`flex items-center gap-2 rounded-lg border px-2 py-1 ${l.status !== 'normal' ? 'border-slate-200 bg-slate-100 text-slate-400 line-through' : 'border-slate-200'}`}
                   >
-                    <span className="w-14 shrink-0 text-xl font-black">第 {l.lane_no} 道</span>
-                    <span className="text-lg font-bold">
+                    <span className="shrink-0 whitespace-nowrap rounded-full bg-slate-800 px-3 py-0.5 text-lg font-black leading-snug text-white">第 {l.lane_no} 道</span>
+                    <span className="min-w-0 truncate text-lg font-bold">
                       {l.class_name} {l.student_name}
                     </span>
-                    {l.status !== 'normal' && <span className="ml-auto rounded-full bg-slate-600 px-2 text-xs font-black text-white">{STATUS_SHORT[l.status]}</span>}
+                    {l.status !== 'normal' && <span className="ml-auto shrink-0 whitespace-nowrap rounded-full bg-slate-600 px-2 text-xs font-black text-white">{STATUS_SHORT[l.status]}</span>}
                     {l.status === 'normal' && l.time_ms != null && (
-                      <span className="ml-auto font-mono font-black">{fmtTimeShort(l.time_ms)}</span>
+                      <span className="ml-auto shrink-0 whitespace-nowrap font-mono font-black">{fmtTimeShort(l.time_ms)}</span>
                     )}
                   </li>
                 ))}

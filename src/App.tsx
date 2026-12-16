@@ -12,7 +12,7 @@ import RankingPage from './pages/RankingPage';
 import DataPage from './pages/DataPage';
 import MCBoard from './pages/MCBoard';
 
-type Route = 'timing' | 'roster' | 'ranking' | 'data' | 'mc';
+type Route = 'timing' | 'roster' | 'ranking' | 'data' | 'mc'; // mc＝起點（/#/mc 與 /#/start 皆可）
 const TABS: { id: Route; label: string; icon: LucideIcon }[] = [
   { id: 'timing', label: '計時', icon: Timer },
   { id: 'roster', label: '名單', icon: ClipboardList },
@@ -22,13 +22,14 @@ const TABS: { id: Route; label: string; icon: LucideIcon }[] = [
 
 function readRoute(): Route {
   const h = window.location.hash.replace(/^#\/?/, '');
+  if (h === 'start') return 'mc';
   return (['timing', 'roster', 'ranking', 'data', 'mc'] as const).find((r) => r === h) ?? 'timing';
 }
 
 /**
  * 路由以 hash 區分，免 server 設定：
- *   #/timing 等 = 裁判／管理（可編輯，可選 PIN）
- *   #/mc        = 司儀台（唯讀）——把這個網址加入司儀平板的書籤即可
+ *   #/timing 等 = 終點（計時／管理，可編輯，可選 PIN）
+ *   #/mc 或 #/start = 起點檢錄／看板（唯讀）——把這個網址加入起點平板的書籤即可
  */
 export default function App() {
   const [route, setRoute] = useState<Route>(readRoute);
@@ -49,11 +50,15 @@ export default function App() {
 
   const showTabs = role === 'judge' && !needPin;
   const hdr = useHeaderInfo();
-  const mcTitle = route === 'mc' ? '司儀台' : TABS.find((t) => t.id === route)?.label ?? '';
+  const mcTitle = route === 'mc' ? '起點檢錄／看板' : TABS.find((t) => t.id === route)?.label ?? '';
 
   return (
     <div className="flex h-[100dvh] flex-col bg-slate-100 text-slate-900">
-      <header className="z-40 shrink-0 border-b border-slate-200 bg-white pt-[env(safe-area-inset-top)]">
+      <header
+        className={`z-40 shrink-0 border-b-2 border-t-[6px] pt-[env(safe-area-inset-top)] ${
+          role === 'mc' ? 'border-b-blue-200 border-t-blue-600 bg-blue-50' : 'border-b-emerald-200 border-t-emerald-600 bg-emerald-50'
+        }`}
+      >
         <div className="flex h-12 items-center gap-2 px-2">
           <SyncBadge status={status} onSync={syncNow} />
           {route === 'timing' && hdr && !needPin ? (
@@ -62,29 +67,31 @@ export default function App() {
               onClick={hdr.onPress}
               className="flex min-w-0 flex-1 items-center gap-1 rounded-xl px-2 py-0.5 text-left active:bg-slate-100"
             >
-              <span className="min-w-0 flex-1 leading-tight">
+              <span key={hdr.flash ?? 0} className={`min-w-0 flex-1 rounded-lg leading-tight ${hdr.flash ? 'animate-flash' : ''}`}>
                 <span className="block truncate text-sm font-black">{hdr.title}</span>
                 {hdr.sub && <span className="block truncate text-[11px] font-bold text-slate-500">{hdr.sub}</span>}
               </span>
               <ChevronDown size={18} className="shrink-0 text-slate-400" />
             </button>
           ) : (
-            <div className="min-w-0 flex-1 truncate px-2 text-sm font-black">{mcTitle}</div>
+            <div className={`min-w-0 flex-1 truncate px-2 text-sm font-black ${role === 'mc' ? 'text-blue-900' : 'text-emerald-900'}`}>{mcTitle}</div>
           )}
-          <div className="flex shrink-0 rounded-full bg-slate-100 p-0.5 text-sm font-black">
+          <div className="flex shrink-0 rounded-full bg-white p-0.5 text-sm font-black shadow-sm ring-1 ring-slate-200">
             <button
               type="button"
-              className={`h-9 rounded-full px-3 ${role === 'judge' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}
+              aria-pressed={role === 'judge'}
+              className={`h-9 rounded-full px-3.5 ${role === 'judge' ? 'bg-emerald-600 text-white shadow' : 'text-slate-500'}`}
               onClick={() => go('timing')}
             >
-              裁判
+              終點
             </button>
             <button
               type="button"
-              className={`h-9 rounded-full px-3 ${role === 'mc' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}
+              aria-pressed={role === 'mc'}
+              className={`h-9 rounded-full px-3.5 ${role === 'mc' ? 'bg-blue-600 text-white shadow' : 'text-slate-500'}`}
               onClick={() => go('mc')}
             >
-              司儀
+              起點
             </button>
           </div>
         </div>
@@ -107,7 +114,7 @@ export default function App() {
       </main>
 
       {showTabs && (
-        <nav className="z-40 shrink-0 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)]">
+        <nav className="z-40 shrink-0 border-t border-emerald-200 bg-white pb-[env(safe-area-inset-bottom)]">
           <div className="grid h-14 grid-cols-4">
             {TABS.map((t) => {
               const on = route === t.id;
@@ -117,7 +124,7 @@ export default function App() {
                   key={t.id}
                   type="button"
                   onClick={() => go(t.id)}
-                  className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold ${on ? 'text-blue-600' : 'text-slate-400'}`}
+                  className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold ${on ? 'text-emerald-700' : 'text-slate-400'}`}
                 >
                   <Icon size={22} strokeWidth={on ? 2.5 : 2} />
                   {t.label}

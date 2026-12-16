@@ -16,7 +16,7 @@ export function SyncBadge({ status, onSync }: { status: SyncStatus; onSync: () =
       title={cfg.full}
       aria-label={cfg.full}
       onClick={() => supabaseConfigured && onSync()}
-      className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-slate-100 px-2.5 text-[11px] font-bold text-slate-600 active:bg-slate-200"
+      className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-white px-2.5 text-[11px] font-bold text-slate-600 ring-1 ring-slate-200 active:bg-slate-100"
     >
       <span className={`h-2.5 w-2.5 rounded-full ${cfg.dot} ${cfg.pulse ? 'animate-pulse' : ''}`} />
       <span className="whitespace-nowrap">{cfg.text}</span>

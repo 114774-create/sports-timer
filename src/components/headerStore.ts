@@ -4,6 +4,8 @@ export interface HeaderInfo {
   title: string;
   sub?: string;
   onPress?: () => void;
+  /** 每次切換組別遞增，App 標題列據此閃一下 */
+  flash?: number;
 }
 
 let info: HeaderInfo | null = null;
